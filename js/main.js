@@ -1,0 +1,130 @@
+// =============================================================================
+// main.js — starts the game: the title screen, the 3D renderer, the main loop,
+// and switching between the LOBBY and a MATCH.
+// =============================================================================
+(function () {
+  const $ = id => document.getElementById(id);
+  const COLORS = ['#3a7bd5', '#e0504a', '#4fbf6a', '#f0b030', '#9a5ad8', '#e07ab8', '#2ab0b0', '#e8e4f4'];
+
+  // ---------------------------------------------------------------------------
+  // The game: one renderer, one camera, and either the lobby or a match.
+  // ---------------------------------------------------------------------------
+  BB.Game = class {
+    constructor(profile) {
+      this.profile = profile;
+      const canvas = $('game');
+      this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+      this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+      this.renderer.shadowMap.enabled = true;
+      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      this.camera = new THREE.PerspectiveCamera(62, 1, 0.1, 2200);
+      this.input = new BB.Input(canvas);
+      this.resize(); addEventListener('resize', () => this.resize());
+      BB.hud.init();
+      this.lobby = new BB.Lobby(this);
+      this.current = this.lobby;
+      this.match = null; this.host = null; this.matchRoom = null;
+      BB.hud.showLobby();
+      BB.hud.lobbyCount(1);
+      this.last = performance.now();
+      const loop = (now) => {
+        requestAnimationFrame(loop);
+        const dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
+        try { this.current.update(dt); } catch (e) { console.error(e); }
+        this.renderer.render(this.current.scene, this.camera);
+      };
+      requestAnimationFrame(loop);
+    }
+
+    resize() {
+      const w = innerWidth, h = innerHeight;
+      this.renderer.setSize(w, h, false);
+      this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    }
+
+    // Called when matchmaking puts us in a match (the countdown is starting).
+    prepareMatch(info, isHost) {
+      this.matchInfo = info; this.matchRoom = null;
+      BB.net.joinMatchRoom('m-' + info.id).then(room => {
+        this.matchRoom = room;
+        if (isHost) this.host = new BB.Host(room, info);
+        room.presence({ n: this.profile.name, ch: BB.net.canHost ? 1 : 0, rq: [] });
+      }).catch(err => {
+        console.error(err);
+        BB.hud.toast('Could not join the match room');
+        this.lobby.cancelPending(true);
+      });
+    }
+
+    // The countdown hit zero: teleport into the match.
+    enterMatch() {
+      if (!this.matchRoom) { setTimeout(() => this.enterMatch(), 300); return; }
+      BB.hud.whiteout(true);
+      setTimeout(() => {
+        this.lobby.pause();
+        this.input.mining = false;   // keep the mouse captured: only Esc lets it go
+        this.match = new BB.Match(this, this.matchInfo, this.matchRoom);
+        this.current = this.match;
+        setTimeout(() => BB.hud.whiteout(false), 200);
+      }, 450);
+    }
+
+    // Back to the lobby after a match (or after leaving as a spectator).
+    backToLobby(opts) {
+      BB.hud.whiteout(true);
+      BB.audio.play('teleport');
+      setTimeout(() => {
+        if (this.match) { this.match.closeShop(); this.match.dispose(); this.match = null; }
+        if (this.host) { this.host.stop(); this.host = null; }
+        if (this.matchRoom) { this.matchRoom.leave().catch(() => {}); this.matchRoom = null; }
+        this.input.mining = false; this.input.enabled = true;   // the mouse stays captured
+        BB.hud.showLobby();
+        this.current = this.lobby;
+        this.lobby.resume(opts);
+        setTimeout(() => BB.hud.whiteout(false), 200);
+      }, 450);
+    }
+  };
+
+  // ---------------------------------------------------------------------------
+  // Title screen: choose a name, a body and a color.
+  // ---------------------------------------------------------------------------
+  let profile = { name: '', body: 'blocky', color: COLORS[0] };
+  try { Object.assign(profile, JSON.parse(localStorage.getItem('bb-profile') || '{}')); } catch (_) {}
+
+  function drawChoices() {
+    $('swatches').innerHTML = COLORS.map(c => `<button type="button" class="sw${c === profile.color ? ' on' : ''}" style="background:${c}" data-c="${c}" aria-label="Color ${c}"></button>`).join('');
+    $('swatches').querySelectorAll('.sw').forEach(b => b.onclick = () => { profile.color = b.dataset.c; drawChoices(); });
+    document.querySelectorAll('[name=body]').forEach(r => { r.checked = r.value === profile.body; r.onchange = () => { profile.body = r.value; }; });
+  }
+
+  function boot() {
+    if (typeof THREE === 'undefined') { $('titleNote').textContent = 'Could not load the 3D library. Check your internet connection and reload.'; return; }
+    $('name').value = profile.name || '';
+    drawChoices();
+    $('titleNote').textContent = window.claude ? 'Everyone who has this page open right now can join you.' : 'Local test mode: open this page in 4 windows on this computer to play a match.';
+    $('start').onsubmit = async (e) => {
+      e.preventDefault();
+      const n = BB.util.cleanName($('name').value);
+      if (!n) { $('nameErr').hidden = false; $('name').focus(); return; }
+      $('nameErr').hidden = true;
+      profile.name = n;
+      try { localStorage.setItem('bb-profile', JSON.stringify(profile)); } catch (_) {}
+      BB.audio.unlock();
+      // Capture the mouse right away (the cursor disappears and the mouse
+      // turns the camera). This must happen during the click, so it is here.
+      // If the browser refuses, the game uses the look fallback (see input.js).
+      document.addEventListener('pointerlockerror', () => { BB._lockFailed = true; }, { once: true });
+      try { const p = $('game').requestPointerLock(); if (p && p.catch) p.catch(() => { BB._lockFailed = true; }); } catch (_) { BB._lockFailed = true; }
+      $('go').disabled = true; $('go').textContent = 'Connecting…';
+      await BB.net.connect();
+      $('title').hidden = true;
+      BB.game = new BB.Game(profile);
+      BB.audio.play('enter');
+      let helped = false;
+      try { helped = !!sessionStorage.getItem('bb-helped'); sessionStorage.setItem('bb-helped', '1'); } catch (_) {}
+      if (!helped) BB.hud.help(true);
+    };
+  }
+  boot();
+})();

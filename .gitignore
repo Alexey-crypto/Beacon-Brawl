@@ -1,0 +1,5 @@
+# Private design notes: they describe unreleased features, so they stay off GitHub.
+docs/
+Beacon-Brawl.zip
+# Mac folder files
+.DS_Store

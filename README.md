@@ -1,0 +1,153 @@
+# Beacon Brawl: browser prototype
+
+A playable prototype of **Beacon Brawl**, built from the game's design documents.
+
+The handoff recommends Godot for the real game. You chose to build a **browser prototype first** so the design can be tried right away. It runs in any modern browser with Three.js. A Godot version can follow later and reuse the same rules and numbers.
+
+## How to play it on your computer (local test)
+
+The game needs a small local web server, because browsers block some features when a page is opened straight from a file.
+
+1. Open **Terminal**.
+2. Go to the game folder:
+
+   ```bash
+   cd "/Users/alexeyk/Games/Beacon Brawl"
+   ```
+
+3. Start a web server (Ruby comes with your Mac):
+
+   ```bash
+   ruby -run -e httpd . -p 8000
+   ```
+
+4. Open **http://localhost:8000** in your browser.
+5. A Normal match needs **4 real players**. To test alone, open the page in **4 separate browser windows** (windows, not tabs, so none of them is paused in the background). Each window is one player. Every window joins the same local room.
+6. Press **Ctrl+C** in Terminal to stop the server.
+
+## How to play it online
+
+Published version: https://claude.ai/artifact/CXramVJ2MWugQX23PV6nw8
+
+It runs as a Claude artifact, and everyone who has the page open at the same moment is in the same lobby. To invite people, share the artifact from its page on claude.ai.
+
+- People must be signed in and invited to the artifact. Public-link visitors cannot connect to the live room.
+- At least one player in each match must be allowed to **send** messages (Contributor access or higher), because that player runs the match as its host. The game picks that player automatically.
+
+## Controls
+
+| Action | Desktop | Touch |
+| --- | --- | --- |
+| Walk | W A S D or arrows | Left thumb stick |
+| Look | Click the game to capture the mouse, then move it (Esc frees it). If capture is blocked, drag with the right button | Drag on the right side |
+| Jump (~1.25 blocks) | Space | Jump |
+| Sprint (40% faster, forward only) | Double-tap W and keep holding, or hold R | Sprint (tap to switch on/off) |
+| Crouch (slower, won't walk off edges) | Hold Shift or C | Crouch (tap to switch on/off) |
+| Swim up / dive | Hold Space / hold Shift in water | Jump / Crouch |
+| Mine, hit players and Beacons | Hold left button | Hold Hit |
+| Place a block | Right click (or G) | Place |
+| Choose item | 1–9 or wheel | Tap the hotbar |
+| Change block shape | Q | Shape |
+| Shop (at your counter) | E | Shop |
+| Light bridge | B | Bridge |
+| Copper speed burst | F | Power |
+| Help | H | ? button |
+
+**Ore powers** work while you hold the ore (slots 5–8) and own at least one:
+
+- Copper: speed burst (F).
+- Silver: double jump.
+- Gold: your hits push harder.
+- Crystal: hold Space to glide.
+
+## What is in this build (1.0 scope)
+
+- **3D lobby hub** (52 blocks wide) with:
+  - a stone-brick plaza, a climbable center Beacon with a teal beam, and a parkour course ending at a gold trophy. Touch the trophy to claim it: it bursts into sparkles, your count is saved on this device, and it shows on your name tag (🏆) for everyone. Climb down and back up to claim another.
+  - a second, harder parkour course (the Sky course): single colored pillars with gaps to jump across, climbing to a teal trophy. It counts toward the same trophy total.
+  - a fountain, lamp posts that glow at night, and trees
+  - a border wall around the edge (stone bricks, a glass rail and lantern posts) with an invisible barrier above it, so nobody falls off the lobby
+  - five mode portals with labels and spinning mini islands. Only Normal is open; the others say they open in 1.3.
+- **Music:** background music made by code while you play, in 5 original songs (Drift, Ember, Skyline, Glow, Crystal), each with its own key, chords and speed. About every 2 minutes it moves on to another song. It is calm in the lobby (soft chords, bass, bells, a light shaker), adds a soft kick drum and an arpeggio during a match, and a light snare and brighter sound when only two players are left. It fades out when the game is hidden. Press M or the music-note button to turn it off or on; your choice is remembered.
+- **Sounds:** everything has a sound, made by code: footsteps by surface (yours and other players' nearby), jumping, landing, bumping your head, sprinting, crouching, gliding, swimming, splashing, falling into the void; mining cracks and breaking by material (wood, stone, leaves, sand, glass and crystal, ore, placed blocks), hitting unbreakable blocks, placing, trees and ores growing back, light bridges appearing and fading; picking up wood and ore, buying, armor, the shop opening and closing, hotbar and block-shape changes; hits, healing, a heartbeat when you are low on health, knockouts, eliminations, respawning, Beacon hits, shields and breaking; teleports, the countdown, winning, losing, a cancelled match; the lobby queue, trophies and menus; and nature: birds by day, crickets at night, the campfire crackling, water and wind. Sounds far away are quieter.
+- **Breaking blocks:** while you hold the mine button, dark cracks spread across the block from the middle out in 8 steps until it breaks.
+- **Physics:** momentum (you speed up and slow down instead of starting and stopping instantly), you keep your speed when you jump, little steering in the air, a top falling speed, and a camera dip when you land hard. In water you float chest-deep, sink and swim slowly, and can climb out at an edge.
+- **Sounds:** footsteps that differ on grass, sand, wood and stone, jumps, landings, splashes, swim strokes and dripping when you leave water.
+- **Water:** its surface sits a little below the block top, rises and falls in waves, and its pattern flows. The lobby fountain is 4 blocks deep for swimming.
+- **Night lighting:** lanterns and campfires light up the blocks around them in warm light, Lumite in teal light and glow crystals in violet light. The light spreads through open air and stops at walls, and is strongest at night. Player islands have lantern posts at the landing and along the path, crystals around the Beacon and on the outcrop, a lantern inside the trading tent, the campfire, and a lantern hanging over the dig site. Fireflies drift over every island at night, and over the lobby.
+- **Graphics:** our own 16x16 pixel-art texture pack (a few hand-picked shades per material, painted by code), soft corner shadows where blocks meet (ambient occlusion), and two views: press V to switch between first person (see through your own eyes; your body faces where you look) and third person, which is remembered on your computer. The third-person camera never goes inside blocks: when a wall is behind you it rises over you, or swings a little to the side, so you always see your character.
+- **Matchmaking:** step on the Normal pad, the queue fills to 4, a 15 s countdown runs, then everyone teleports to their island. Extra players wait for the next match.
+- **Map:** 4 equal player islands (30 wide) around a middle island (24 wide), all at the same height.
+- **Middle island (the Lumite Crater):** exactly the same from all 4 sides. A cobblestone path with two lantern gate posts faces each player island. In the center is a crater, two steps deep, with a Lumite spire, Lumite crystals and a floating teal crystal; grabbing Lumite puts you below anyone on the brick rim. Ruined walls on the diagonals give cover. Underneath: 8 gold, 8 Lumite, and the single bottom tip is Lumite.
+  - Islands are solid, with a bowl-shaped underside that ends in one single block and bumpy edges.
+  - Ores show in the rock underneath.
+  - A new seed every match gives new islands each time.
+  - A **fairness check** runs each match and reports equal resource counts in the match feed.
+- **Player islands (the Crystal camp):** a stone-tiled path runs from a plank landing at the front (where you bridge to the middle) back to the Beacon, which stands on a tiled plaza with a glowing crystal at each corner. Beside the path: the cream-and-rust striped trading tent with the shop counter in front of it, a campfire with benches next to where you spawn, a small tent, the dig site (a pit two steps deep with the surface ores in its stone walls, the Crystal on its floor and a wooden crane with a lantern over it), a violet rock outcrop with big glowing crystals, and a grove of 7 trees (two with dusk-purple leaves). Each match the layout may be flipped left to right, and the outline, hills and ore spots are new; all 4 islands are always identical copies.
+- **Mining by hand:**
+  - Wood, Copper, Silver, Gold and Crystal come from player islands; Lumite only from the middle island.
+  - Wood and ores grow back (60 s; Lumite 180 s), but only when no player stands in or touches the spot.
+  - Terrain and player blocks never grow back.
+- **Building:** cube, rounded cube, capsule, ramp and half block, snapped to the grid. You walk up half blocks and ramps without jumping.
+- **Shop:** blocks, sword, pickaxe, push tool, armor tiers (Copper 10, Silver 8, Gold 6, Crystal 4, Lumite 3) and a Beacon shield. All prices live in `js/config.js`.
+- **Beacons:** health, shield bubble, flicker when damaged, and a sky beam that goes dark when broken. While your Beacon stands you respawn after 4 s. After it breaks, your next knockout eliminates you. The last player standing wins, and everyone returns to the lobby.
+- **Light bridges:** 1 Crystal or Lumite makes a 14-block bridge of light that fades after 20 s.
+- **Ore powers:** see the list under Controls.
+- **10-minute day and night cycle** with sun, moon and stars above and below. It is the same in the lobby and in matches, and everyone sees the same time.
+- **Items are never lost:** your inventory is kept when you respawn.
+- **Players:** a blocky or round body, your own color, a glowing outline in your team color, and a name tag.
+- **Server-authoritative:** one player's browser runs the match host, which decides mining, placing, hits, Beacon damage, purchases, knockouts, respawns and the winner. If the host leaves, the next player takes over automatically.
+- **No bots anywhere.** Every player is a real person.
+
+## How the code is organized
+
+Everything is plain JavaScript in `js/`, loaded in order by `index.html`. Every file starts with a comment explaining what it does.
+
+| File | What it does |
+| --- | --- |
+| `config.js` | **All the numbers**: timers, sizes, damage, prices, armor. Tweak the game here. |
+| `util.js` | Small helpers: seeded random numbers, name checks, safe text. |
+| `blocks.js` | Block registry (what each block id means) and the 16x16 pixel-art textures, painted by code. |
+| `world.js` | The block world as data: chunks of 16x16x16, raycasting (what you aim at), collisions. |
+| `worldview.js` | Turns block data into meshes, drawing only faces that touch air. |
+| `islands.js` | Island generator: bowl shape, tents, shop, Beacon, dig site, crystals, trees, ores, the map layout and the fairness check. |
+| `lobbymap.js` | Builds the lobby hub and its portals. |
+| `sky.js` | Day and night cycle. |
+| `avatars.js` | Character models, name tags and Beacon visuals. |
+| `input.js` | Keyboard, mouse and touch controls. |
+| `player.js` | Your movement physics, jumping, sprinting, crouching, swimming, ore powers and the first- and third-person cameras. |
+| `audio.js` | Small sound effects made with code. |
+| `net.js` | Connection layer: the online room, or a local room between browser windows. |
+| `host.js` | The match server: checks every request and sends numbered events. |
+| `match.js` | A match as one player sees it: applies host events and sends your requests. |
+| `lobby.js` | Lobby walking, the queue and matchmaking. |
+| `hud.js` | Health, hotbar, Beacon list, messages, shop and help screens. |
+| `main.js` | Title screen, main loop, switching between the lobby and a match. |
+
+### How multiplayer works
+
+1. **Your moves** (position, held item) are shared about 15 times a second through *presence*: a small piece of shared state per player.
+2. **Your requests** ("mine this block", "buy a sword") also go into your presence, numbered.
+3. **The host** reads the requests, checks they are allowed (close enough, enough resources, not your own Beacon), and sends the results as numbered **events**.
+4. **Every screen** applies the events in order. If a player misses one, they ask again and the host resends it.
+
+## Decisions taken on open questions (easy to change)
+
+| Open question | Choice in this build | Where to change |
+| --- | --- | --- |
+| Wood respawn time | 60 s | `WOOD_RESPAWN_S` in `config.js` |
+| Can grass, dirt, stone and sand be broken? | Yes, and they never respawn | `TERRAIN_BREAKABLE` |
+| Unique islands or copies? | New islands each match; the 4 player islands are turned copies of one generated island, so they are exactly fair | `buildMatchMap` in `islands.js` |
+| Keep Items | Always on | `KEEP_ITEMS` |
+| Lumite armor cost | 3 Lumite | `SHOP` in `config.js` |
+
+## Not in this build
+
+- **Later updates:** beam reveal, void events, island cores, crews, allies, slash commands, and the other modes.
+- **Godot and Android:** this is a browser prototype. It works in a phone's browser with touch controls, but there is no Android app yet.
+- **Movement checks:** movement is calculated on each player's own computer and not yet checked by the host (hits, mining and everything else are). A cheat-proof version would check movement on the server.
+
+## Files
+
+- `index.html`: the page, HUD and styles
+- `js/`: game code

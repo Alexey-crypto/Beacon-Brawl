@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Beacon Brawl</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700;900&family=Red+Hat+Text:wght@400;500;700&display=swap">
+<style>
+/* VOICE: a game's own front door and HUD: confident, playful, readable mid-fight
+   IDEA: islands floating in a starry void, lit by Beacon beams
+   PICTURE: the live 3D world fills the screen; the title card floats over the void
+   COLOUR and TYPE: void navy #0c0a1d, Lumite teal #4ff0dc accent, team colours; Red Hat Display + Red Hat Text
+   LAYOUT: full-screen canvas, HUD pinned to corners, hotbar bottom centre, touch buttons bottom right */
+:root{color-scheme:dark;--bg:#0c0a1d;--ink:#eef0ff;--quiet:#a8a6d8;--accent:#4ff0dc;--panel:rgba(12,10,32,.78);--line:#2e2858}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.45 "Red Hat Text",system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit}
+[hidden]{display:none!important}
+#game{position:fixed;inset:0;width:100vw;height:100vh;display:block;touch-action:none;outline:none}
+h1,h2,h3{font-family:"Red Hat Display",system-ui,sans-serif;margin:0}
+
+/* ---------- title screen ---------- */
+#title{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:16px;overflow:auto;
+  background:radial-gradient(1200px 600px at 70% 20%,#2a2160 0%,transparent 60%),radial-gradient(900px 500px at 10% 90%,#14304a 0%,transparent 60%),var(--bg)}
+#stars{position:fixed;inset:0;pointer-events:none}
+.card{position:relative;width:min(980px,100%);display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(16px,3vw,40px);align-items:center}
+.art{position:relative;aspect-ratio:1/1;max-height:70vh}
+.art svg{width:100%;height:100%;display:block}
+.form{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:clamp(18px,3vw,30px);backdrop-filter:blur(6px)}
+.logo{font:900 clamp(38px,6vw,56px)/1 "Red Hat Display",sans-serif;letter-spacing:-.5px}
+.logo span{color:var(--accent)}
+.tag{color:var(--quiet);margin:8px 0 20px}
+label.f{display:block;font-weight:500;margin:14px 0 6px;font-size:14px;color:var(--quiet)}
+#name{width:100%;min-height:46px;border-radius:10px;border:1px solid var(--line);background:#141032;color:var(--ink);padding:0 14px;font:500 17px "Red Hat Text",sans-serif;-webkit-user-select:text;user-select:text}
+#name:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.err{color:#ff8a8a;font-size:14px;margin:6px 0 0}
+.bodies{display:flex;gap:10px}
+.bodies label{flex:1;display:flex;align-items:center;gap:8px;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:#141032;cursor:pointer}
+.bodies input{accent-color:var(--accent)}
+#swatches{display:flex;flex-wrap:wrap;gap:8px}
+.sw{width:36px;height:36px;border-radius:50%;border:3px solid transparent;cursor:pointer}
+.sw.on{border-color:#fff;box-shadow:0 0 0 2px var(--accent)}
+#go{margin-top:22px;width:100%;min-height:52px;border:0;border-radius:12px;background:var(--accent);color:#06221f;font:700 18px "Red Hat Display",sans-serif;cursor:pointer}
+#go:disabled{opacity:.6}
+#titleNote{color:var(--quiet);font-size:13px;margin:12px 0 0}
+@media(max-width:720px){.card{grid-template-columns:1fr}.art{max-height:32vh;margin:0 auto;width:min(320px,80vw)}}
+
+/* ---------- HUD ---------- */
+#hud{position:fixed;inset:0;pointer-events:none;z-index:5}
+#hud button,#hud .slot{pointer-events:auto}
+.pill{position:absolute;padding:6px 11px;border-radius:9px;background:var(--panel);font-size:13px;border:1px solid var(--line)}
+#clock{top:12px;left:12px}
+#net{top:12px;left:50%;transform:translateX(-50%);color:var(--quiet)}
+body[data-scene=match] #net{top:auto;bottom:12px;left:12px;transform:none}
+#helpBtn{position:absolute;top:10px;right:12px;width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--panel);font-weight:700;cursor:pointer}
+#musicBtn{position:absolute;top:10px;right:60px;width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--panel);font-weight:700;cursor:pointer}
+#musicBtn.off{opacity:.45;text-decoration:line-through}
+#beacons{position:absolute;top:50px;left:12px;display:grid;gap:6px;width:200px}
+.bcn{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--t);border-radius:9px;padding:6px 9px;font-size:13px}
+.bcn.me{border-color:var(--t)}
+.bcn.out{opacity:.45}
+.bcn.alert{animation:alert .5s 3}
+@keyframes alert{50%{background:rgba(255,80,80,.45)}}
+.bn{display:flex;align-items:center;gap:6px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bn i{width:10px;height:10px;border-radius:2px;background:var(--t);box-shadow:0 0 8px var(--t);flex:none}
+.bar{position:relative;height:6px;border-radius:3px;background:#2a2550;margin:5px 0 3px;overflow:visible}
+.bar div{height:100%;border-radius:3px;background:var(--t)}
+.bar .sh{position:absolute;right:0;top:-15px;font-size:11px;color:#8fd8ff}
+.bs{color:var(--quiet);font-size:12px}
+#feed{position:absolute;top:60px;right:12px;width:min(340px,60vw);display:grid;gap:5px}
+#feed div{background:var(--panel);border-left:3px solid var(--accent);border-radius:7px;padding:5px 9px;font-size:13px;transition:opacity 1s}
+#feed div.old{opacity:.35}
+#cross{position:absolute;left:50%;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px}
+#cross::before,#cross::after{content:"";position:absolute;background:#fff;box-shadow:0 0 2px #000}
+#cross::before{left:8px;top:0;width:2px;height:18px}#cross::after{top:8px;left:0;height:2px;width:18px}
+#prompt{position:absolute;left:50%;top:calc(50% + 46px);transform:translateX(-50%);background:var(--panel);border-radius:9px;padding:7px 12px;font-size:14px;white-space:nowrap}
+#toast{position:absolute;left:50%;top:22%;transform:translateX(-50%);background:var(--panel);border:1px solid var(--accent);border-radius:10px;padding:9px 14px;font-weight:500;max-width:min(560px,90vw);text-align:center}
+#banner{position:absolute;left:50%;top:30%;transform:translate(-50%,-50%);text-align:center;padding:18px 28px;border-radius:16px;background:rgba(12,10,32,.6);max-width:92vw}
+#bannerTitle{font:900 clamp(32px,6vw,52px)/1.05 "Red Hat Display",sans-serif;text-shadow:0 2px 18px rgba(79,240,220,.45)}
+#bannerSub{color:var(--quiet);margin:8px 0 0}
+#toLobby{margin-top:14px;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-weight:700;cursor:pointer;pointer-events:auto}
+#queue{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--accent);border-radius:12px;padding:8px 8px 8px 16px;max-width:94vw}
+#queue button{min-height:40px;padding:0 14px;border-radius:9px;border:1px solid var(--line);background:#1b1738;cursor:pointer}
+#bottom{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:grid;justify-items:center;gap:6px;width:min(620px,96vw)}
+body[data-scene=lobby] #bottom,body[data-scene=lobby] #beacons{display:none}
+/* No mouse cursor over the game itself while playing (the crosshair shows where you aim); it comes back in menus */
+body[data-scene] #game{cursor:none}
+body.menu #game{cursor:auto}
+#vitals{display:flex;align-items:center;gap:10px;width:100%;font-size:13px}
+#hp{flex:1;height:12px;border-radius:6px;background:#2a2550;overflow:hidden;border:1px solid #000}
+#hpFill{height:100%;width:100%;background:#5adf7a;transition:width .2s}
+#hpText{min-width:62px;text-align:right}
+#armor{font-weight:700;white-space:nowrap}
+#res{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 12px;font-size:12px;color:var(--quiet)}
+#res i,#shopRes i,.cost i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px}
+#res b{color:var(--ink)}
+#hotbar{display:flex;gap:4px}
+.slot{position:relative;width:clamp(38px,9vw,56px);height:clamp(38px,9vw,56px);border-radius:4px;border:2px solid rgba(255,255,255,.22);background:rgba(0,0,0,.45);display:grid;place-items:center;cursor:pointer;padding:0;color:#fff}
+.slot.on{border-color:#fff;background:rgba(255,255,255,.14)}
+.slot .k{position:absolute;top:1px;left:4px;font-size:10px;color:rgba(255,255,255,.6)}
+.slot .n{position:absolute;bottom:1px;right:4px;font-size:11px;font-weight:700}
+.slot .ic{width:60%;height:60%;display:grid;place-items:center}
+.slot .ic svg,.slot .ic img{width:100%;height:100%;image-rendering:pixelated}
+.slot .ic i{width:70%;height:70%;border-radius:2px;transform:rotate(45deg)}
+#tip,#power{font-size:12px;color:#e6e4ff;text-align:center;background:var(--panel);border-radius:7px;padding:2px 9px}
+#tip:empty,#power:empty{display:none}
+#vitals,#res{background:var(--panel);border-radius:9px;padding:4px 10px}
+#res{color:#c8c6ee}
+#hurt{position:fixed;inset:0;pointer-events:none;background:radial-gradient(transparent 40%,rgba(255,40,40,.55));opacity:0;z-index:6}
+#hurt.go{animation:hurt .45s}
+@keyframes hurt{0%{opacity:1}100%{opacity:0}}
+#whiteout{position:fixed;inset:0;background:#e6fffb;opacity:0;pointer-events:none;transition:opacity .4s;z-index:30}
+#whiteout.on{opacity:1}
+
+/* ---------- panels: shop and help ---------- */
+.panel{position:fixed;inset:0;z-index:12;display:grid;place-items:center;background:rgba(6,5,16,.55);padding:12px}
+.panel>div{width:min(760px,100%);max-height:92vh;overflow:auto;background:#120e2c;border:1px solid var(--line);border-radius:16px;padding:20px}
+.ph{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
+.ph h2{font-size:28px}
+.x{min-height:44px;min-width:44px;border-radius:10px;border:1px solid var(--line);background:#1b1738;cursor:pointer;padding:0 14px}
+#shopRes{display:flex;flex-wrap:wrap;gap:12px;color:var(--quiet);font-size:14px}
+#shopBody h3{font-size:16px;color:var(--accent);margin:16px 0 8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px}
+.item{display:grid;gap:3px;text-align:left;padding:10px 12px;min-height:84px;border-radius:11px;border:1px solid var(--line);background:#1b1738;cursor:pointer}
+.item:hover:not(:disabled){border-color:var(--accent)}
+.item:disabled{opacity:.5;cursor:default}
+.item small{color:var(--quiet);font-size:12px}
+.item span{font-size:13px}
+.cost.short{color:#ff8a8a}
+#help ul{padding-left:20px;margin:8px 0}
+#help li{margin:4px 0}
+#help kbd{background:#2a2550;border-radius:5px;padding:1px 7px;font:500 13px "Red Hat Text",sans-serif;border:1px solid #3a3470}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:4px 24px}
+
+/* ---------- touch controls ---------- */
+#touchpad{position:absolute;right:12px;bottom:110px;display:none;grid-template-columns:repeat(3,64px);gap:8px;pointer-events:none}
+body.touch #touchpad{display:grid}
+#touchpad button{pointer-events:auto;width:64px;height:64px;border-radius:50%;border:1px solid var(--line);background:rgba(20,16,50,.7);font-size:12px;font-weight:700}
+#touchpad .big{background:rgba(79,240,220,.85);color:#06221f}
+#touchpad button.on{background:rgba(255,210,58,.85);color:#2a1e00}
+#underwater{position:fixed;inset:0;pointer-events:none;background:linear-gradient(rgba(40,120,220,.38),rgba(10,40,120,.55));opacity:0;transition:opacity .15s}
+body.underwater #underwater{opacity:1}
+body[data-scene=lobby] #touchpad .m{visibility:hidden}
+#stick{position:fixed;width:120px;height:120px;border-radius:50%;border:2px solid rgba(255,255,255,.3);background:rgba(20,16,50,.35);z-index:6;pointer-events:none}
+#knob{position:absolute;left:35px;top:35px;width:50px;height:50px;border-radius:50%;background:rgba(79,240,220,.7)}
+@media(max-width:600px){#beacons{width:140px;top:46px}.bcn{padding:3px 7px;font-size:12px}.bar{margin:3px 0 1px}
+  #feed{top:56px;right:8px;width:calc(100vw - 162px)}#feed div{font-size:12px}#net{display:none}
+  #touchpad{bottom:196px;right:8px;grid-template-columns:repeat(3,54px);gap:6px}#touchpad button{width:54px;height:54px;font-size:11px}
+  #res{font-size:11px;gap:2px 8px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body data-scene="title">
+<canvas id="game" tabindex="0"></canvas>
+
+<!-- ===================== Title screen ===================== -->
+<section id="title">
+  <canvas id="stars"></canvas>
+  <div class="card">
+    <div class="art" aria-hidden="true">
+      <!-- A floating island with a Beacon beam, drawn in SVG -->
+      <svg viewBox="0 0 400 400">
+        <defs>
+          <linearGradient id="beam" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ab4ff" stop-opacity="0"/><stop offset="1" stop-color="#5ab4ff" stop-opacity=".85"/></linearGradient>
+          <linearGradient id="rock" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6a5e8c"/><stop offset="1" stop-color="#2a2342"/></linearGradient>
+          <radialGradient id="glow"><stop offset="0" stop-color="#4ff0dc" stop-opacity=".55"/><stop offset="1" stop-color="#4ff0dc" stop-opacity="0"/></radialGradient>
+        </defs>
+        <circle cx="200" cy="200" r="190" fill="url(#glow)"/>
+        <rect x="236" y="0" width="16" height="176" fill="url(#beam)"/>
+        <!-- underside: a bowl stepping down to one block -->
+        <g fill="url(#rock)">
+          <rect x="70" y="222" width="260" height="20"/><rect x="90" y="242" width="220" height="20"/><rect x="110" y="262" width="180" height="20"/>
+          <rect x="135" y="282" width="130" height="20"/><rect x="160" y="302" width="80" height="20"/><rect x="180" y="322" width="40" height="20"/><rect x="190" y="342" width="20" height="20"/>
+        </g>
+        <g fill="#ff8a3a"><rect x="112" y="248" width="10" height="10"/><rect x="250" y="288" width="10" height="10"/></g>
+        <g fill="#c08aff"><rect x="200" y="308" width="10" height="10"/></g>
+        <g fill="#ffd23a"><rect x="282" y="250" width="10" height="10"/></g>
+        <rect x="70" y="204" width="260" height="20" fill="#7a5a3a"/>
+        <rect x="70" y="196" width="260" height="10" fill="#62a84e"/>
+        <!-- trading tent (striped cloth) -->
+        <path d="M100 196 L132 140 L164 196Z" fill="#e8dcc0"/>
+        <path d="M116 168 L124 154 L124 196 L116 196Z M140 154 L148 168 L148 196 L140 196Z" fill="#a8503a"/>
+        <path d="M124 196 L132 176 L140 196Z" fill="#3a2440"/>
+        <!-- glow crystal -->
+        <path d="M82 196 L86 172 L92 164 L98 172 L100 196Z" fill="#9a58e8"/><path d="M92 164 L98 172 L94 196 L90 196Z" fill="#e0b8ff" opacity=".7"/>
+        <!-- shop counter -->
+        <rect x="176" y="182" width="36" height="14" fill="#c0503c"/>
+        <!-- beacon -->
+        <rect x="226" y="180" width="36" height="16" fill="#2c2545" stroke="#8aa3d1" stroke-width="2"/>
+        <rect x="236" y="164" width="16" height="16" fill="#5ab4ff"/>
+        <!-- tree -->
+        <rect x="292" y="164" width="10" height="32" fill="#6b4a2e"/><rect x="276" y="134" width="42" height="34" fill="#3a8a3a"/>
+        <!-- players -->
+        <rect x="190" y="168" width="10" height="16" fill="#3a7bd5"/><rect x="190" y="160" width="10" height="9" fill="#f0c9a0"/>
+        <!-- light bridge -->
+        <g fill="#8fd8ff" opacity=".7"><rect x="330" y="200" width="16" height="6"/><rect x="348" y="200" width="16" height="6"/><rect x="366" y="200" width="16" height="6"/></g>
+      </svg>
+    </div>
+    <form class="form" id="start" autocomplete="off">
+      <h1 class="logo">Beacon <span>Brawl</span></h1>
+      <p class="tag">Mine, build and break Beacons on floating islands. While your Beacon is lit, you come back. Last one standing wins.</p>
+      <label class="f" for="name">Your name</label>
+      <input id="name" maxlength="16" placeholder="3 to 16 letters, numbers or _" spellcheck="false">
+      <p class="err" id="nameErr" hidden>Use 3 to 16 letters, numbers or underscores.</p>
+      <label class="f">Body</label>
+      <div class="bodies">
+        <label><input type="radio" name="body" value="blocky"> Blocky</label>
+        <label><input type="radio" name="body" value="round"> Round</label>
+      </div>
+      <label class="f">Color</label>
+      <div id="swatches"></div>
+      <button id="go" type="submit">Enter the lobby</button>
+      <p id="titleNote"></p>
+    </form>
+  </div>
+</section>
+
+<!-- ===================== In-game HUD ===================== -->
+<div id="hud" hidden>
+  <div class="pill" id="clock"></div>
+  <div class="pill" id="net"></div>
+  <button id="musicBtn" aria-label="Music on or off (M)">&#9835;</button>
+  <button id="helpBtn" aria-label="How to play">?</button>
+  <div id="beacons"></div>
+  <div id="feed"></div>
+  <div id="cross"></div>
+  <div id="prompt" hidden></div>
+  <div id="toast" hidden></div>
+  <div id="banner" hidden><div id="bannerTitle"></div><p id="bannerSub"></p><button id="toLobby" hidden>Back to the lobby</button></div>
+  <div id="queue" hidden><span id="queueText"></span><button id="leaveQueue">Leave queue</button></div>
+  <div id="bottom">
+    <div id="tip"></div>
+    <div id="power"></div>
+    <div id="vitals"><span id="armor"></span><div id="hp"><div id="hpFill"></div></div><span id="hpText"></span></div>
+    <div id="res"></div>
+    <div id="hotbar"></div>
+  </div>
+  <div id="touchpad">
+    <button data-act="power" class="m">Power</button><button data-act="bridge" class="m">Bridge</button><button data-act="shop" class="m">Shop</button>
+    <button data-act="shape" class="m">Shape</button><button data-act="place" class="m">Place</button><button data-act="mine" class="big m">Hit</button>
+    <button data-act="view">View</button><button data-act="sprint">Sprint</button><button data-act="crouch">Crouch</button><button data-act="jump" class="big">Jump</button>
+  </div>
+</div>
+<div id="stick" hidden><div id="knob"></div></div>
+<div id="hurt"></div>
+<div id="underwater"></div>
+<div id="whiteout"></div>
+
+<!-- ===================== Shop ===================== -->
+<div class="panel" id="shop" hidden>
+  <div role="dialog" aria-labelledby="shopTitle">
+    <div class="ph"><h2 id="shopTitle">Shop</h2><button class="x" id="shopClose">Close (E)</button></div>
+    <div id="shopRes"></div>
+    <div id="shopBody"></div>
+  </div>
+</div>
+
+<!-- ===================== Help ===================== -->
+<div class="panel" id="help" hidden>
+  <div role="dialog" aria-labelledby="helpTitle">
+    <div class="ph"><h2 id="helpTitle">How to play</h2><button class="x" id="helpClose">Got it</button></div>
+    <p>Walk to the blue <b>Normal</b> portal in the lobby and step on its glowing pad. When 4 real players are in the queue, a 15-second countdown starts and everyone teleports to their own island.</p>
+    <p><b>Goal:</b> break the other players' Beacons, then knock them off. While your Beacon is lit you respawn. Once it breaks, your next knockout puts you out. The last player standing wins.</p>
+    <div class="cols">
+      <ul>
+        <li><kbd>W A S D</kbd> or arrows: walk</li>
+        <li>Double-tap <kbd>W</kbd> (keep holding it) or hold <kbd>R</kbd>: sprint</li>
+        <li><kbd>Space</kbd>: jump</li>
+        <li>Hold <kbd>Shift</kbd> or <kbd>C</kbd>: crouch (slower, and you will not walk off edges)</li>
+        <li>In water: hold <kbd>Space</kbd> to swim up, <kbd>Shift</kbd> to dive. Swim into an edge with <kbd>Space</kbd> held to climb out.</li>
+        <li>Click the game to capture the mouse, then move it to look (<kbd>Esc</kbd> frees it). If your browser will not capture it, just move the mouse to look, and hold it near the left or right edge to keep turning</li>
+        <li><b>Left button</b> (hold): mine blocks, hit players and Beacons</li>
+        <li><b>Right button</b>: place a block</li>
+        <li><kbd>1</kbd>–<kbd>9</kbd> or the wheel: choose an item</li>
+      </ul>
+      <ul>
+        <li><kbd>Q</kbd>: change block shape (cube, rounded, capsule, ramp, half)</li>
+        <li><kbd>E</kbd>: open the shop at your counter</li>
+        <li><kbd>B</kbd>: light bridge (1 Crystal or Lumite, fades after 20 s)</li>
+        <li><kbd>F</kbd>: Copper speed burst. Silver: double jump. Gold: harder hits. Crystal: hold <kbd>Space</kbd> to glide. Hold the ore to use its power.</li>
+        <li><kbd>V</kbd>: switch between first person and third person</li>
+        <li><kbd>M</kbd> or the &#9835; button: music on or off</li>
+        <li><kbd>H</kbd>: this help</li>
+      </ul>
+    </div>
+    <p>Trees and ores grow back after a while, but only when nobody is standing on the spot. Lumite only grows on the middle island.</p>
+  </div>
+</div>
+
+<!-- The 3D library (three.js), then the game's own scripts in order. -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// Twinkling stars behind the title screen.
+{
+  const c = document.getElementById('stars'), g = c.getContext('2d');
+  const draw = () => {
+    c.width = innerWidth; c.height = innerHeight;
+    let s = 3; const r = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+    for (let i = 0; i < 220; i++) { g.fillStyle = 'rgba(255,255,255,' + (0.3 + r() * 0.7) + ')'; const z = r() < 0.1 ? 2 : 1; g.fillRect(r() * c.width, r() * c.height, z, z); }
+  };
+  draw(); addEventListener('resize', draw);
+}
+</script>
+<script src="js/config.js"></script>
+<script src="js/util.js"></script>
+<script src="js/blocks.js"></script>
+<script src="js/world.js"></script>
+<script src="js/worldview.js"></script>
+<script src="js/islands.js"></script>
+<script src="js/lobbymap.js"></script>
+<script src="js/sky.js"></script>
+<script src="js/avatars.js"></script>
+<script src="js/input.js"></script>
+<script src="js/player.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/net.js"></script>
+<script src="js/host.js"></script>
+<script src="js/match.js"></script>
+<script src="js/lobby.js"></script>
+<script src="js/hud.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,153 @@
+// =============================================================================
+// config.js — ALL the game's numbers live here.
+//
+// If you want to rebalance the game (prices, timers, island sizes, damage),
+// change the numbers in this file. You should not need to touch any other code.
+//
+// Everything in the game hangs off one global object called `BB`
+// (short for Beacon Brawl). Each file adds its own part to it.
+// =============================================================================
+window.BB = window.BB || {};
+
+BB.CONFIG = {
+  // ---- Matches ----------------------------------------------------------
+  PLAYERS_PER_MATCH: 4,        // Normal mode is 1v1v1v1 (4 real players, no bots)
+  COUNTDOWN_S: 15,             // seconds between "queue is full" and teleport
+  RESPAWN_DELAY_S: 4,          // seconds before you come back while your Beacon stands
+  RETURN_TO_LOBBY_S: 12,       // seconds after a win before everyone goes back
+  KEEP_ITEMS: true,            // items are never lost (a private-match setting could turn this off)
+
+  // ---- World ------------------------------------------------------------
+  DAY_LENGTH_S: 600,           // one full day and night = 10 minutes
+  PLAYER_ISLAND_WIDTH: 30,     // Normal mode player island (~30 blocks)
+  MIDDLE_ISLAND_WIDTH: 24,     // Normal mode middle island (~24 blocks)
+  ISLAND_GAP: 12,              // empty void between a player island and the middle island
+  LOBBY_ISLAND_WIDTH: 52,      // the walkable lobby hub
+  VOID_Y: -45,                 // falling below this height counts as falling into the void
+  TERRAIN_BREAKABLE: true,     // open decision: grass/dirt/stone/sand can be broken (they never respawn)
+
+  // ---- Resources ----------------------------------------------------------
+  WOOD_RESPAWN_S: 60,          // open decision (5 s or 60 s) — 60 s picked for now
+  ORE_RESPAWN_S: 60,           // Copper, Silver, Gold, Crystal
+  LUMITE_RESPAWN_S: 180,       // Lumite (middle island only)
+
+  // Per player island. Every player island gets exactly these amounts (fairness rule).
+  ISLAND_RESOURCES: {
+    trees: 7,
+    undersideOres: { cu: 12, ag: 9, au: 6, cr: 4 },   // ores you can see on the rock underneath
+    surfaceOres:   { cu: 3,  ag: 2, au: 2, cr: 1 },   // ore boulders on the grass
+  },
+  MIDDLE_RESOURCES: { lumiteSurface: 10, lumiteUnderside: 10, goldUnderside: 8 },   // gold: 2 per side
+
+  // ---- Player -------------------------------------------------------------
+  WALK_SPEED: 4.6,             // blocks per second
+  GRAVITY: 30,                 // blocks per second squared
+  JUMP_HEIGHT: 1.25,           // in blocks
+  STEP_HEIGHT: 0.55,           // you walk up half blocks and ramps without jumping
+
+  // ---- Physics: how movement feels ---------------------------------------
+  // Like real life, you need a moment to speed up and to stop, you keep your
+  // speed when you jump, and in the air you can only steer a little.
+  GROUND_ACCEL: 36,            // speeding up on the ground (blocks per second²)
+  GROUND_FRICTION: 28,         // slowing down when you let go
+  AIR_ACCEL: 7,                // steering in the air
+  AIR_DRAG: 0.2,               // air slows you a tiny bit
+  MAX_FALL: 38,                // the fastest you can fall (air resistance)
+  STAND_HEIGHT: 1.75,
+  CROUCH_HEIGHT: 1.4,
+  CROUCH_SPEED: 0.35,          // crouch-walking is this much of your normal speed
+  SPRINT_SPEED: 1.4,           // sprinting is this much of your normal speed
+  SPRINT_FOV: 8,               // the view widens by this many degrees while sprinting
+  // Water: you float, sink slowly, and everything is slower and heavier.
+  WATER: {
+    speed: 0.5,                // swimming speed compared to walking
+    accel: 10,
+    drag: 2.4,                 // water slows you down (bigger = thicker)
+    dragUp: 5,                 // the same for moving up and down (calms bobbing)
+    buoyancy: 1.15,            // how strongly water pushes you up (1 = you neither sink nor float)
+    swimUp: 3.2,               // speed going up while holding jump
+    diveDown: 2.6,             // speed going down while holding crouch
+  },
+  REACH: 5,                    // how far away you can place blocks and hit players (blocks)
+  MINE_REACH: 3.5,             // how far away you can MINE (and hit Beacons), from your head to the block's middle
+  MINE_FRONT_COS: 0.55,        // how wide "in front of you" is for mining (0.55 = about 57 degrees to each side)
+  MAX_HP: 20,
+  REGEN_DELAY_S: 5,            // health starts coming back this long after your last hit
+  REGEN_EVERY_S: 1.5,          // +1 health this often
+
+  // ---- Combat ---------------------------------------------------------------
+  HIT_COOLDOWN_S: 0.4,
+  DAMAGE: { hand: 2, sword: 5, pickaxe: 3, push: 1 },
+  KNOCKBACK: { normal: 5, push: 13, goldMultiplier: 2 },
+  BEACON_HP: 60,
+  BEACON_DAMAGE: { hand: 1, sword: 2, pickaxe: 4, push: 1 },
+  BEACON_SHIELD_HP: 40,
+  BEACON_SHIELD_S: 120,
+
+  // ---- Armor (index = tier). protect = share of damage blocked ------------
+  ARMOR: [
+    { id: 'basic',   name: 'Basic armor',   protect: 0.00, color: '#9a98ac' },
+    { id: 'copper',  name: 'Copper armor',  protect: 0.15, color: '#ff8a3a' },
+    { id: 'silver',  name: 'Silver armor',  protect: 0.30, color: '#e6ecf4' },
+    { id: 'gold',    name: 'Gold armor',    protect: 0.45, color: '#ffd23a' },
+    { id: 'crystal', name: 'Crystal armor', protect: 0.58, color: '#c08aff' },
+    { id: 'lumite',  name: 'Lumite armor',  protect: 0.70, color: '#4ff0dc' },
+  ],
+
+  // ---- Shop -----------------------------------------------------------------
+  // cost uses resource names: wood, cu (Copper), ag (Silver), au (Gold), cr (Crystal), lum (Lumite).
+  // give says what you get. Change these freely — the shop screen is built from this list.
+  SHOP: [
+    { id: 'cube',    group: 'Blocks', name: 'Cube blocks',    desc: '8 solid cubes',             cost: { wood: 4 }, give: { block: 'cube', n: 8 } },
+    { id: 'round',   group: 'Blocks', name: 'Rounded blocks', desc: '8 rounded cubes',           cost: { wood: 5 }, give: { block: 'round', n: 8 } },
+    { id: 'capsule', group: 'Blocks', name: 'Capsule blocks', desc: '4 oval blocks',             cost: { wood: 4 }, give: { block: 'capsule', n: 4 } },
+    { id: 'ramp',    group: 'Blocks', name: 'Ramps',          desc: '4 ramps, walk straight up', cost: { wood: 4 }, give: { block: 'ramp', n: 4 } },
+    { id: 'half',    group: 'Blocks', name: 'Half blocks',    desc: '8 half-height blocks',      cost: { wood: 3 }, give: { block: 'half', n: 8 } },
+    { id: 'sword',   group: 'Tools',  name: 'Sword',          desc: 'Hits players much harder',  cost: { cu: 6 },   give: { tool: 'sword' } },
+    { id: 'pickaxe', group: 'Tools',  name: 'Pickaxe',        desc: 'Mines faster, hurts Beacons', cost: { wood: 10 }, give: { tool: 'pickaxe' } },
+    { id: 'push',    group: 'Tools',  name: 'Push tool',      desc: 'Shoves players off the edge', cost: { ag: 4 }, give: { tool: 'push' } },
+    { id: 'armor1',  group: 'Armor',  name: 'Copper armor',   desc: 'Blocks 15% of damage',      cost: { cu: 10 },  give: { armor: 1 } },
+    { id: 'armor2',  group: 'Armor',  name: 'Silver armor',   desc: 'Blocks 30% of damage',      cost: { ag: 8 },   give: { armor: 2 } },
+    { id: 'armor3',  group: 'Armor',  name: 'Gold armor',     desc: 'Blocks 45% of damage',      cost: { au: 6 },   give: { armor: 3 } },
+    { id: 'armor4',  group: 'Armor',  name: 'Crystal armor',  desc: 'Blocks 58% of damage',      cost: { cr: 4 },   give: { armor: 4 } },
+    { id: 'armor5',  group: 'Armor',  name: 'Lumite armor',   desc: 'Blocks 70% of damage',      cost: { lum: 3 },  give: { armor: 5 } },
+    { id: 'shield',  group: 'Beacon', name: 'Beacon shield',  desc: '+40 Beacon protection for 2 minutes', cost: { au: 4 }, give: { shield: true } },
+  ],
+  SHOP_RANGE: 4,               // how close to your counter you must stand to shop
+
+  // ---- Signature mechanics -----------------------------------------------
+  LIGHT_BRIDGE_LIFE_S: 20,     // light bridges fade after this long
+  LIGHT_BRIDGE_LENGTH: 14,     // blocks long (enough to reach the middle island)
+  POWERS: {
+    copperBurstSpeed: 1.8,     // walk speed multiplier
+    copperBurstS: 3,
+    copperCooldownS: 12,
+    crystalGlideS: 2.5,        // seconds of glide per jump
+    crystalGlideFall: 2.2,     // max falling speed while gliding
+  },
+
+  // ---- Network ---------------------------------------------------------------
+  NET: {
+    POSITION_HZ: 15,           // how often you share your position
+    HOST_TICK_MS: 100,         // how often the host checks timers
+  },
+
+};
+
+// Team colors and names, one per player island (slot 0..3).
+BB.TEAMS = [
+  { name: 'Blue',   color: 0x5ab4ff, css: '#5ab4ff' },
+  { name: 'Green',  color: 0x5adf7a, css: '#5adf7a' },
+  { name: 'Yellow', color: 0xffd24a, css: '#ffd24a' },
+  { name: 'Red',    color: 0xff5a5a, css: '#ff5a5a' },
+];
+
+// Resource display info (used by the HUD and shop).
+BB.RESOURCES = [
+  { id: 'wood', name: 'Wood',    css: '#b8864e' },
+  { id: 'cu',   name: 'Copper',  css: '#ff8a3a' },
+  { id: 'ag',   name: 'Silver',  css: '#e6ecf4' },
+  { id: 'au',   name: 'Gold',    css: '#ffd23a' },
+  { id: 'cr',   name: 'Crystal', css: '#c08aff' },
+  { id: 'lum',  name: 'Lumite',  css: '#4ff0dc' },
+];

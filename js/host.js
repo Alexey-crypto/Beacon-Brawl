@@ -1,0 +1,384 @@
+// =============================================================================
+// host.js — the MATCH SERVER ("host").
+//
+// One player's browser runs this for each match. It is the only place that
+// decides what really happens: mining, placing, hits, Beacon damage,
+// purchases, knockouts, respawns and the winner ("server-authoritative").
+//
+// How it talks:
+//  - Players put their REQUESTS ("I want to mine 3,-2,10") into their shared
+//    presence. The host reads them, checks they are allowed, and applies them.
+//  - The host sends the RESULTS to everyone as numbered EVENTS on the 'ev'
+//    topic. Every player applies the events in order. If a player misses some
+//    numbers, they ask again (presence `need`) and the host sends them again.
+//
+// Event list (each is a small array):
+//  ['b', x, y, z, id]                  a block changed
+//  ['inv', slot, inventory, armor]     a player's items changed
+//  ['hp', slot, hp]                    a player's health changed
+//  ['hit', slot, kx, ky, kz, bySlot]   a player was hit (with knockback)
+//  ['ko', slot, bySlot, out, cause]    a player was knocked out (out=1: eliminated)
+//  ['spawn', slot]                     a player (re)spawned at home
+//  ['bcn', slot, hp, shield, broken, bySlot]   a Beacon changed
+//  ['start'] / ['win', slot] / ['cancel', reason] / ['host', peer]
+// =============================================================================
+(function () {
+  const C = BB.CONFIG, B = BB.B;
+  const emptyInv = () => ({ wood: 0, cu: 0, ag: 0, au: 0, cr: 0, lum: 0, blocks: { cube: 0, round: 0, capsule: 0, ramp: 0, half: 0 }, sword: false, pickaxe: false, push: false });
+  BB.emptyInv = emptyInv;
+
+  BB.Host = class {
+    // info = { id, seed, players: [{ peer, name, color, body, slot }] }
+    // from = optional match client to take over from (if the old host left)
+    constructor(room, info, from) {
+      this.room = room;
+      this.info = info;
+      // The host's OWN copy of the world (separate from what it draws on screen).
+      const fresh = new BB.World();
+      this.map = BB.buildMatchMap(fresh, info.seed);
+      this.fair = BB.fairnessCheck(fresh, this.map);
+      // Remember where every respawning resource started, to grow it back later.
+      this.origin = new Map();
+      fresh.forEach((x, y, z, id) => { if (BB.BLOCKS[id].respawn) this.origin.set(BB.util.key(x, y, z), id); });
+      this.coreSlot = new Map(this.map.islands.map(isl => [BB.util.key(...isl.beacon), isl.slot]));
+      this.world = from ? from.world.clone() : fresh;
+
+      this.players = info.players.map(p => ({
+        peer: p.peer, name: p.name, slot: p.slot,
+        hp: C.MAX_HP, armor: 0, inv: emptyInv(), alive: false, out: false, respawnAt: 0,
+        lastHitBy: -1, lastHitAt: 0, lastDamageAt: 0, lastRegen: 0, nextHit: 0, nextMine: 0,
+        pos: null, held: 'hand', present: false, goneSince: 0, lastReq: 0,
+      }));
+      this.beacons = this.map.islands.map(() => ({ hp: C.BEACON_HP, shield: 0, shieldUntil: 0, broken: false }));
+      this.seq = 1; this.logStart = 1; this.log = []; this.out = []; this.lastFlush = 0;
+      this.respawns = new Map();   // cell key -> { x, y, z, id, at }
+      this.bridges = [];           // { cells: [[x,y,z]...], at }
+      this.replayed = {};
+      this.started = false; this.over = false;
+      this.startAt = Date.now() + C.COUNTDOWN_S * 1000;
+
+      if (from) this.takeOver(from);
+      this.unsub = room.onPeers(ch => this.onPeers(ch.peers));
+      this.timer = setInterval(() => this.tick(), C.NET.HOST_TICK_MS);
+      console.log('[host] match', info.id, 'fairness check:', this.fair.ok ? 'PASSED' : 'FAILED', this.fair.counts[0]);
+    }
+
+    // Continue a match whose host left, from what this player's screen knows.
+    takeOver(mc) {
+      const now = Date.now();
+      this.seq = this.logStart = mc.nextSeq;
+      this.started = true; this.over = mc.over;
+      for (const p of this.players) {
+        const s = mc.players[p.slot];
+        Object.assign(p, { hp: s.hp, armor: s.armor, inv: JSON.parse(JSON.stringify(s.inv)), alive: s.alive, out: s.out });
+        if (!p.alive && !p.out) p.respawnAt = now + C.RESPAWN_DELAY_S * 1000;
+      }
+      mc.beacons.forEach((b, i) => Object.assign(this.beacons[i], { hp: b.hp, shield: b.shield, broken: b.broken, shieldUntil: b.shield ? now + C.BEACON_SHIELD_S * 1000 : 0 }));
+      // Anything missing that should grow back gets a fresh timer.
+      for (const [k, id] of this.origin) {
+        const [x, y, z] = k.split(',').map(Number);
+        if (this.world.get(x, y, z) === 0) this.scheduleRespawn(x, y, z, id);
+      }
+      // Lights left over from bridges fade soon.
+      const lights = [];
+      this.world.forEach((x, y, z, id) => { if (id === B.LIGHT) lights.push([x, y, z]); });
+      if (lights.length) this.bridges.push({ cells: lights, at: now + 5000 });
+      // Do not re-run requests the old host already handled.
+      for (const peer of this.room.peers()) {
+        const p = this.players.find(q => q.peer === peer.peer), rq = peer.presence && peer.presence.rq;
+        if (p && Array.isArray(rq)) for (const r of rq) p.lastReq = Math.max(p.lastReq, r[0]);
+      }
+      this.push(['host', BB.net.myPeer]);
+    }
+
+    stop() { clearInterval(this.timer); if (this.unsub) this.unsub(); }
+
+    // ---- sending events --------------------------------------------------
+    push(ev) { this.out.push(ev); }
+    flush() {
+      if (!this.out.length) return;
+      // Messages may be at most 4 KB, so long lists are split into batches.
+      let batch = [], size = 0;
+      const send = () => { if (!batch.length) return; this.room.emit('ev', { s: this.seq, e: batch }).catch(() => {}); this.log.push(...batch); this.seq += batch.length; batch = []; size = 0; };
+      for (const ev of this.out) {
+        const n = JSON.stringify(ev).length + 1;
+        if (size + n > 3000) send();
+        batch.push(ev); size += n;
+      }
+      send();
+      this.out = [];
+      this.lastFlush = Date.now();
+    }
+    // Send old events again to a player who missed some.
+    replay(peer, need) {
+      const now = Date.now(), r = this.replayed[peer];
+      if (r && r.need === need && now - r.at < 1500) return;
+      this.replayed[peer] = { need, at: now };
+      if (need < this.logStart) { this.room.emit('ev', { s: this.logStart, e: [], j: 1 }).catch(() => {}); need = this.logStart; }
+      let i = need - this.logStart, batch = [], size = 0, s = need;
+      const send = () => { if (batch.length) this.room.emit('ev', { s, e: batch, r: 1 }).catch(() => {}); s += batch.length; batch = []; size = 0; };
+      for (; i < this.log.length; i++) {
+        const n = JSON.stringify(this.log[i]).length + 1;
+        if (size + n > 3000) send();
+        batch.push(this.log[i]); size += n;
+      }
+      send();
+    }
+    pushInv(p) { this.push(['inv', p.slot, p.inv, p.armor]); }
+
+    // ---- reading requests --------------------------------------------------
+    onPeers(peers) {
+      for (const p of this.players) p.present = false;
+      for (const peer of peers) {
+        const p = this.players.find(q => q.peer === peer.peer);
+        if (!p) continue;
+        p.present = true;
+        const pr = peer.presence || {};
+        if (Array.isArray(pr.p) && pr.p.length >= 3) p.pos = pr.p;
+        if (typeof pr.h === 'string') p.held = pr.h;
+        if (Array.isArray(pr.rq)) for (const r of pr.rq) {
+          if (!Array.isArray(r) || typeof r[0] !== 'number' || r[0] <= p.lastReq) continue;
+          p.lastReq = r[0];
+          try { this.handle(p, r); } catch (e) { console.warn('[host] bad request', r, e); }
+        }
+        if (typeof pr.need === 'number' && pr.need > 0) this.replay(peer.peer, pr.need);
+      }
+      this.flush();
+    }
+
+    // Every player shares `ack` = the next event number they expect. If someone
+    // is behind for a while (a message got lost, or they joined late), resend.
+    checkAcks() {
+      const now = Date.now();
+      if (now - this.lastFlush < 800) return;
+      for (const peer of this.room.peers()) {
+        const ack = peer.presence && peer.presence.ack;
+        if (typeof ack === 'number' && ack > 0 && ack < this.seq) this.replay(peer.peer, ack);
+      }
+    }
+
+    handle(p, r) {
+      const type = r[1], a = r.slice(2);
+      if (!this.started || this.over) return;
+      if (type === 'void') return this.onVoid(p);
+      if (!p.alive) return;
+      const n = (v) => Math.round(Number(v)) || 0;
+      if (type === 'mine') return this.mine(p, n(a[0]), n(a[1]), n(a[2]));
+      if (type === 'place') return this.place(p, n(a[0]), n(a[1]), n(a[2]), n(a[3]));
+      if (type === 'hitp') return this.hitPlayer(p, n(a[0]));
+      if (type === 'buy') return this.buy(p, String(a[0]));
+      if (type === 'bridge') return this.bridge(p, Number(a[0]) || 0, Number(a[1]) || 0);
+    }
+
+    // Is a point within reach of this player's head?
+    near(p, x, y, z, range) {
+      if (!p.pos) return false;
+      return Math.hypot(p.pos[0] - x, p.pos[1] + 1.5 - y, p.pos[2] - z) <= range;
+    }
+    toolOf(p) {
+      if (p.held === 'sword' && p.inv.sword) return 'sword';
+      if (p.held === 'pickaxe' && p.inv.pickaxe) return 'pickaxe';
+      if (p.held === 'push' && p.inv.push) return 'push';
+      return 'hand';
+    }
+
+    // ---- actions ---------------------------------------------------------------
+    mine(p, x, y, z) {
+      const now = Date.now();
+      if (now < p.nextMine) return;
+      p.nextMine = now + 120;
+      if (!this.near(p, x + 0.5, y + 0.5, z + 0.5, C.MINE_REACH + 1.2)) return;   // a little extra: positions arrive a moment late
+      // Only blocks in front of the player. The host is a little more generous
+      // than the player's own screen, because positions arrive a moment late.
+      if (typeof p.pos[3] === 'number' && !BB.util.inFront(p.pos[0], p.pos[2], p.pos[3], x + 0.5, z + 0.5, -0.1, 0) &&
+        Math.hypot(p.pos[0] - x - 0.5, p.pos[2] - z - 0.5) > 1) return;
+      const id = this.world.get(x, y, z), d = BB.BLOCKS[id];
+      if (!id) return;
+      if (id === B.CORE) { const slot = this.coreSlot.get(BB.util.key(x, y, z)); if (slot !== undefined) this.hitBeacon(p, slot); return; }
+      if (!d.mine) return;
+      if (d.kind === 'terrain' && !C.TERRAIN_BREAKABLE) return;
+      this.world.set(x, y, z, 0);
+      this.push(['b', x, y, z, 0]);
+      if (d.drop) { p.inv[d.drop]++; this.pushInv(p); }
+      if (id === B.LIGHT) for (const br of this.bridges) br.cells = br.cells.filter(c => !(c[0] === x && c[1] === y && c[2] === z));
+      const orig = this.origin.get(BB.util.key(x, y, z));
+      if (orig) this.scheduleRespawn(x, y, z, orig);
+    }
+
+    scheduleRespawn(x, y, z, id) {
+      const kind = BB.BLOCKS[id].respawn;
+      const s = kind === 'wood' ? C.WOOD_RESPAWN_S : kind === 'lumite' ? C.LUMITE_RESPAWN_S : C.ORE_RESPAWN_S;
+      this.respawns.set(BB.util.key(x, y, z), { x, y, z, id, at: Date.now() + s * 1000 });
+    }
+
+    // Anti-stuck rule: is any player standing in or touching this cell?
+    occupied(x, y, z, margin = 0.1) {
+      for (const p of this.players) {
+        if (!p.alive || !p.pos) continue;
+        const [px, py, pz] = p.pos, hw = 0.3 + margin;
+        if (px + hw > x && px - hw < x + 1 && py + 1.75 + margin > y && py - margin < y + 1 && pz + hw > z && pz - hw < z + 1) return true;
+      }
+      return false;
+    }
+
+    place(p, x, y, z, id) {
+      const d = BB.BLOCKS[id];
+      if (!d || !d.place || !(p.inv.blocks[d.place] > 0)) return;
+      if (this.world.get(x, y, z) !== 0 || y > 40 || y < -40) return;
+      if (!this.near(p, x + 0.5, y + 0.5, z + 0.5, C.REACH + 1.5)) return;
+      const W = this.world;
+      const touches = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].some(([a, b, c]) => { const n = W.get(x + a, y + b, z + c); return n && n !== B.WATER; });
+      if (!touches) return;
+      if (this.occupied(x, y, z, 0)) return;
+      W.set(x, y, z, id);
+      p.inv.blocks[d.place]--;
+      this.push(['b', x, y, z, id]);
+      this.pushInv(p);
+    }
+
+    hitPlayer(p, slot) {
+      const t = this.players[slot], now = Date.now();
+      if (!t || t === p || !t.alive || !t.pos || !p.pos) return;
+      if (now < p.nextHit) return;
+      p.nextHit = now + C.HIT_COOLDOWN_S * 1000 - 60;
+      const dx = t.pos[0] - p.pos[0], dy = t.pos[1] - p.pos[1], dz = t.pos[2] - p.pos[2];
+      if (Math.hypot(dx, dy, dz) > C.REACH - 0.5) return;
+      const tool = this.toolOf(p);
+      let dmg = C.DAMAGE[tool] * (1 - C.ARMOR[t.armor].protect);
+      dmg = Math.max(0.5, Math.round(dmg * 2) / 2);
+      let kb = tool === 'push' ? C.KNOCKBACK.push : C.KNOCKBACK.normal;
+      if (p.held === 'au' && p.inv.au > 0) kb *= C.KNOCKBACK.goldMultiplier;   // Gold power: stronger push
+      const l = Math.hypot(dx, dz) || 1;
+      const ky = tool === 'push' ? 6.5 : 4.5;
+      t.hp = Math.max(0, t.hp - dmg); t.lastHitBy = p.slot; t.lastHitAt = now; t.lastDamageAt = now;
+      this.push(['hit', t.slot, +(dx / l * kb).toFixed(2), ky, +(dz / l * kb).toFixed(2), p.slot]);
+      this.push(['hp', t.slot, t.hp]);
+      if (t.hp <= 0) this.ko(t, p.slot, 'hit');
+    }
+
+    hitBeacon(p, slot) {
+      const b = this.beacons[slot], now = Date.now();
+      if (slot === p.slot || !b || b.broken) return;
+      if (now < p.nextHit) return;
+      p.nextHit = now + 330;
+      let dmg = C.BEACON_DAMAGE[this.toolOf(p)];
+      if (b.shield > 0) { const s = Math.min(b.shield, dmg); b.shield -= s; dmg -= s; }
+      b.hp = Math.max(0, b.hp - dmg);
+      if (b.hp <= 0) b.broken = true;
+      this.push(['bcn', slot, b.hp, b.shield, b.broken ? 1 : 0, p.slot]);
+    }
+
+    buy(p, itemId) {
+      const item = C.SHOP.find(i => i.id === itemId);
+      if (!item) return;
+      const isl = this.map.islands[p.slot];
+      if (!p.pos || Math.hypot(p.pos[0] - isl.shop[0], p.pos[2] - isl.shop[2]) > C.SHOP_RANGE + 0.5) return;
+      for (const [res, n] of Object.entries(item.cost)) if ((p.inv[res] || 0) < n) return;
+      const g = item.give, b = this.beacons[p.slot];
+      if (g.tool && p.inv[g.tool]) return;                 // already owned
+      if (g.armor && p.armor >= g.armor) return;           // already as good
+      if (g.shield && b.broken) return;                    // nothing to protect
+      for (const [res, n] of Object.entries(item.cost)) p.inv[res] -= n;
+      if (g.block) p.inv.blocks[g.block] += g.n;
+      if (g.tool) p.inv[g.tool] = true;
+      if (g.armor) p.armor = g.armor;
+      if (g.shield) { b.shield = C.BEACON_SHIELD_HP; b.shieldUntil = Date.now() + C.BEACON_SHIELD_S * 1000; this.push(['bcn', p.slot, b.hp, b.shield, 0, -1]); }
+      this.pushInv(p);
+    }
+
+    // Light bridge: spend 1 Crystal (or 1 Lumite) for a bridge of light that fades.
+    bridge(p, dx, dz) {
+      const res = p.inv.cr > 0 ? 'cr' : p.inv.lum > 0 ? 'lum' : null;
+      if (!res || !p.pos) return;
+      const [sx, sz] = Math.abs(dx) > Math.abs(dz) ? [Math.sign(dx), 0] : [0, Math.sign(dz) || 1];
+      const fx = Math.floor(p.pos[0]), fz = Math.floor(p.pos[2]), y = Math.floor(p.pos[1] + 0.01) - 1;
+      const cells = [];
+      for (let i = 1; i <= C.LIGHT_BRIDGE_LENGTH; i++) {
+        const x = fx + sx * i, z = fz + sz * i;
+        if (this.world.get(x, y, z) !== 0) continue;
+        this.world.set(x, y, z, B.LIGHT);
+        this.push(['b', x, y, z, B.LIGHT]);
+        cells.push([x, y, z]);
+      }
+      if (!cells.length) return;
+      p.inv[res]--;
+      this.pushInv(p);
+      this.bridges.push({ cells, at: Date.now() + C.LIGHT_BRIDGE_LIFE_S * 1000 });
+    }
+
+    onVoid(p) {
+      if (!p.alive) return;
+      const by = Date.now() - p.lastHitAt < 8000 ? p.lastHitBy : -1;
+      this.ko(p, by, 'void');
+    }
+
+    spawn(p) {
+      const isl = this.map.islands[p.slot];
+      p.alive = true; p.hp = C.MAX_HP; p.respawnAt = 0; p.lastHitBy = -1;
+      p.pos = [isl.spawn[0], isl.spawn[1], isl.spawn[2], 0];
+      this.push(['spawn', p.slot]);
+      this.push(['hp', p.slot, p.hp]);
+    }
+
+    ko(p, by, cause) {
+      p.alive = false; p.hp = 0;
+      const out = this.beacons[p.slot].broken;
+      if (out) p.out = true; else p.respawnAt = Date.now() + C.RESPAWN_DELAY_S * 1000;
+      if (!C.KEEP_ITEMS) { const keep = { sword: p.inv.sword, pickaxe: p.inv.pickaxe, push: p.inv.push }; p.inv = Object.assign(emptyInv(), keep); this.pushInv(p); }
+      this.push(['ko', p.slot, by, out ? 1 : 0, cause]);
+      this.checkWin();
+    }
+
+    checkWin() {
+      if (this.over) return;
+      const left = this.players.filter(p => !p.out);
+      if (left.length <= 1) { this.over = true; this.push(['win', left.length ? left[0].slot : -1]); }
+    }
+
+    // ---- timers ----------------------------------------------------------------
+    tick() {
+      const now = Date.now();
+      // Also read requests here, in case the host's window is in the background.
+      this.onPeers(this.room.peers());
+      this.checkAcks();
+      if (!this.started) {
+        if (now < this.startAt) return;
+        const missing = this.players.filter(p => !p.present);
+        if (missing.length && now < this.startAt + 6000) return;   // a little grace time
+        if (missing.length) { this.over = true; this.push(['cancel', 'missing']); this.flush(); return; }
+        this.started = true;
+        this.push(['start']);
+        for (const p of this.players) this.spawn(p);
+        this.flush();
+        return;
+      }
+      if (this.over) { this.flush(); return; }
+      for (const p of this.players) {
+        // Players who closed the game are out.
+        if (!p.present && !p.out) { if (!p.goneSince) p.goneSince = now; else if (now - p.goneSince > 6000) { p.out = true; p.alive = false; this.push(['ko', p.slot, -1, 1, 'left']); this.checkWin(); } }
+        else p.goneSince = 0;
+        if (!p.alive && !p.out && p.respawnAt && now >= p.respawnAt) this.spawn(p);
+        if (p.alive && p.hp < C.MAX_HP && now - p.lastDamageAt > C.REGEN_DELAY_S * 1000 && now - p.lastRegen > C.REGEN_EVERY_S * 1000) {
+          p.hp = Math.min(C.MAX_HP, p.hp + 1); p.lastRegen = now; this.push(['hp', p.slot, p.hp]);
+        }
+      }
+      // Wood and ores grow back, but only when nobody stands in or touches the spot.
+      for (const [k, r] of this.respawns) {
+        if (now < r.at) continue;
+        if (this.world.get(r.x, r.y, r.z) !== 0 || this.occupied(r.x, r.y, r.z)) continue;
+        this.world.set(r.x, r.y, r.z, r.id);
+        this.push(['b', r.x, r.y, r.z, r.id]);
+        this.respawns.delete(k);
+      }
+      // Light bridges fade away.
+      this.bridges = this.bridges.filter(br => {
+        if (now < br.at) return true;
+        for (const [x, y, z] of br.cells) if (this.world.get(x, y, z) === B.LIGHT) { this.world.set(x, y, z, 0); this.push(['b', x, y, z, 0]); }
+        return false;
+      });
+      // Beacon shields run out.
+      this.beacons.forEach((b, slot) => { if (b.shield > 0 && now > b.shieldUntil) { b.shield = 0; this.push(['bcn', slot, b.hp, 0, b.broken ? 1 : 0, -1]); } });
+      this.flush();
+    }
+  };
+})();
