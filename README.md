@@ -22,7 +22,7 @@ The game needs a small local web server, because browsers block some features wh
    ```
 
 4. Open **http://localhost:8000** in your browser.
-5. A Normal match needs **4 real players**. To test alone, open the page in **4 separate browser windows** (windows, not tabs, so none of them is paused in the background). Each window is one player. Every window joins the same local room.
+5. A **Duels** match (1v1, the red portal) needs **2 real players**, a **Normal** match (the blue portal) needs **4**. To test alone, open the page in **2 or 4 separate browser windows** (windows, not tabs, so none of them is paused in the background). Each window is one player. Every window joins the same local room.
 6. Press **Ctrl+C** in Terminal to stop the server.
 
 ## How to play it online
@@ -45,7 +45,7 @@ python3 tools/arena/build.py
 What is different there:
 
 - **Names** are picked from a ready-made list ("New name" button), because children see each other's names.
-- **Practice alone** (P, or the button in the lobby): your own island without opponents, while you wait. A real match still needs 4 players and there are no bots.
+- **Practice alone** (P, or the button in the lobby): your own island without opponents, while you wait. A real match still needs 2 players (Duels) or 4 (Normal), and there are no bots.
 - **Online play** goes through Arena's room (up to 8 players). If your connection drops for a moment, you come back into the match.
 - **Progress** (trophies, visits, look, view, music) is saved in Arena under `progress.v1`.
 
@@ -72,7 +72,7 @@ The tests use a simulated Arena room, not the real one.
 | Action | Desktop | Touch |
 | --- | --- | --- |
 | Walk | W A S D or arrows | Left thumb stick |
-| Look | Click the game to capture the mouse, then move it (Esc frees it). If capture is blocked, drag with the right button | Drag on the right side |
+| Look | Click the game to capture the mouse, then move it (Esc frees it). If capture is blocked, just move the mouse; ← and → turn you further. The view never turns by itself | Drag on the right side |
 | Jump (~1.25 blocks; hold to keep jumping) | Space | Jump |
 | Sprint (40% faster, forward only) | Double-tap W and keep holding, or hold R | Sprint (tap to switch on/off) |
 | Crouch (slower, won't walk off edges) | Hold Shift or C | Crouch (tap to switch on/off) |
@@ -100,17 +100,17 @@ The tests use a simulated Arena room, not the real one.
   - a second, harder parkour course (the Sky course): single colored pillars with gaps to jump across, climbing to a teal trophy. It counts toward the same trophy total.
   - a fountain, lamp posts that glow at night, and trees
   - a border wall around the edge (stone bricks, a glass rail and lantern posts) with an invisible barrier above it, so nobody falls off the lobby
-  - five mode portals with labels and spinning mini islands. Only Normal is open; the others say they open in 1.3.
-- **Music:** background music made by code while you play, in 5 original songs (Drift, Ember, Skyline, Glow, Crystal), each with its own key, chords and speed. About every 2 minutes it moves on to another song. It is calm in the lobby (soft chords, bass, bells, a light shaker), adds a soft kick drum and an arpeggio during a match, and a light snare and brighter sound when only two players are left. It fades out when the game is hidden. Press M or the music-note button to turn it off or on; your choice is remembered.
+  - five mode portals with labels and spinning mini islands. Duels (1v1) and Normal are open; the others say they open later.
+- **Music:** background music made by code while you play, in 5 original songs (Drift, Ember, Skyline, Glow, Crystal), each with its own key, chords and speed. About every 2 minutes it moves on to another song. It is calm in the lobby (soft chords, bass, bells, a light shaker), adds a soft kick drum and an arpeggio during a match, and a light snare and brighter sound when only two players are left (in Duels: when a Beacon breaks). It fades out when the game is hidden. Press M or the music-note button to turn it off or on; your choice is remembered.
 - **Sounds:** everything has a sound, made by code: footsteps by surface (yours and other players' nearby), jumping, landing, bumping your head, sprinting, crouching, gliding, swimming, splashing, falling into the void; mining cracks and breaking by material (wood, stone, leaves, sand, glass and crystal, ore, placed blocks), hitting unbreakable blocks, placing, trees and ores growing back, light bridges appearing and fading; picking up wood and ore, buying, armor, the shop opening and closing, hotbar and block-shape changes; hits, healing, a heartbeat when you are low on health, knockouts, eliminations, respawning, Beacon hits, shields and breaking; teleports, the countdown, winning, losing, a cancelled match; the lobby queue, trophies and menus; and nature: birds by day, crickets at night, the campfire crackling, water and wind. Sounds far away are quieter.
 - **Breaking blocks:** while you hold the mine button, dark cracks spread across the block from the middle out in 8 steps until it breaks.
-- **Physics:** momentum (you speed up and slow down instead of starting and stopping instantly), you keep your speed when you jump, little steering in the air, a top falling speed, and a camera dip when you land hard. In water you float chest-deep, sink and swim slowly, and can climb out at an edge.
+- **Physics:** you need a short moment to speed up but stop at once when you let go (no sliding, also in the air), little steering in the air, a top falling speed, and a camera dip when you land hard. In water you float chest-deep, sink and swim slowly, and can climb out at an edge.
 - **Sounds:** footsteps that differ on grass, sand, wood and stone, jumps, landings, splashes, swim strokes and dripping when you leave water.
 - **Water:** its surface sits a little below the block top, rises and falls in waves, and its pattern flows. The lobby fountain is 4 blocks deep for swimming.
 - **Night lighting:** lanterns and campfires light up the blocks around them in warm light, Lumite in teal light and glow crystals in violet light. The light spreads through open air and stops at walls, and is strongest at night. Player islands have lantern posts at the landing and along the path, crystals around the Beacon and on the outcrop, a lantern inside the trading tent, the campfire, and a lantern hanging over the dig site. Fireflies drift over every island at night, and over the lobby.
-- **Graphics:** our own 16x16 pixel-art texture pack (a few hand-picked shades per material, painted by code), soft corner shadows where blocks meet (ambient occlusion), and two views: press V to switch between first person (see through your own eyes; your body faces where you look) and third person, which is remembered on your computer. The third-person camera never goes inside blocks: when a wall is behind you it rises over you, or swings a little to the side, so you always see your character.
-- **Matchmaking:** step on the Normal pad, the queue fills to 4, a 15 s countdown runs, then everyone teleports to their island. Extra players wait for the next match.
-- **Map:** 4 equal player islands (30 wide) around a middle island (24 wide), all at the same height.
+- **Graphics:** our own 16x16 pixel-art texture pack (a few hand-picked shades per material, painted by code), soft corner shadows where blocks meet (ambient occlusion), and two views: press V to switch between first person (see through your own eyes; your body faces where you look) and third person, which is remembered on your computer. The third-person camera never goes inside blocks: when a wall is behind you it rises over you. It never swings around you; only your mouse turns the view.
+- **Matchmaking:** step on the Duels or Normal pad. Each mode has its own queue; stepping on the other pad switches. When 2 (Duels) or 4 (Normal) players are in, a 15 s countdown runs, then everyone teleports to their island. Extra players wait for the next match.
+- **Map:** 4 equal player islands (30 wide), or 2 that face each other in Duels, around a middle island (24 wide), all at the same height.
 - **Middle island (the Lumite Crater):** exactly the same from all 4 sides. A cobblestone path with two lantern gate posts faces each player island. In the center is a crater, two steps deep, with a Lumite spire, Lumite crystals and a floating teal crystal; grabbing Lumite puts you below anyone on the brick rim. Ruined walls on the diagonals give cover. Underneath: 8 gold, 8 Lumite, and the single bottom tip is Lumite.
   - Islands are solid, with a bowl-shaped underside that ends in one single block and bumpy edges.
   - Ores show in the rock underneath.
@@ -176,7 +176,7 @@ Everything is plain JavaScript in `js/`, loaded in order by `index.html`. Every 
 
 ## Not in this build
 
-- **Later updates:** beam reveal, void events, island cores, crews, allies, slash commands, and the other modes.
+- **Later updates:** beam reveal, void events, island cores, crews, allies, slash commands, and the team modes (Doubles, Trios, Squads).
 - **Godot and Android:** this is a browser prototype. It works in a phone's browser with touch controls, but there is no Android app yet.
 - **Movement checks:** movement is calculated on each player's own computer and not yet checked by the host (hits, mining and everything else are). A cheat-proof version would check movement on the server.
 

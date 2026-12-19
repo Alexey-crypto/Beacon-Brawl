@@ -8,14 +8,14 @@ Every time:
     .venv/bin/python tests/arena/run.py            (all checks)
     .venv/bin/python tests/arena/run.py match4     (one check)
 
-It uses its own clean copy of Chromium, not your Chrome. "original", "controls" and "leavers" also need the internet (they open the normal version).
+It uses its own clean copy of Chromium, not your Chrome. "original", "controls", "leavers" and "duel" also need the internet (they open the normal version).
 """
 import base64, concurrent.futures, functools, http.server, json, os, pathlib, re, subprocess, sys, tempfile, threading
 import playwright
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 ARENA = ROOT / 'arena'
-SUITES = ['launch', 'saves', 'play', 'touch', 'online2', 'match4', 'takeover', 'original', 'controls', 'leavers']
+SUITES = ['launch', 'saves', 'play', 'touch', 'online2', 'match4', 'takeover', 'original', 'controls', 'leavers', 'duel', 'duel2', 'still']
 problems = []
 
 def check(ok, text):
@@ -72,7 +72,7 @@ def main():
             except subprocess.TimeoutExpired: job.kill(); out, _ = job.communicate(); out += '  FAIL  time limit\n'
             return out, job.returncode
         # At most 4 browsers at a time. The longest checks start first.
-        order = sorted(todo, key=lambda n: n not in ('leavers', 'match4', 'takeover', 'original'))
+        order = sorted(todo, key=lambda n: n not in ('leavers', 'match4', 'duel', 'duel2', 'takeover', 'original'))
         with concurrent.futures.ThreadPoolExecutor(4) as pool:
             jobs = {name: pool.submit(run, name) for name in order}
             for name in todo:

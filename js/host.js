@@ -29,14 +29,14 @@
   BB.emptyInv = emptyInv;
 
   BB.Host = class {
-    // info = { id, seed, players: [{ peer, name, color, body, slot }] }
+    // info = { id, mode, seed, players: [{ peer, name, color, body, slot }] }
     // from = optional match client to take over from (if the old host left)
     constructor(room, info, from) {
       this.room = room;
       this.info = info;
       // The host's OWN copy of the world (separate from what it draws on screen).
       const fresh = new BB.World();
-      this.map = BB.buildMatchMap(fresh, info.seed);
+      this.map = BB.buildMatchMap(fresh, info.seed, info.mode);
       this.fair = BB.fairnessCheck(fresh, this.map);
       // Remember where every respawning resource started, to grow it back later.
       this.origin = new Map();

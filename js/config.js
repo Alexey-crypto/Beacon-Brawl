@@ -11,7 +11,6 @@ window.BB = window.BB || {};
 
 BB.CONFIG = {
   // ---- Matches ----------------------------------------------------------
-  PLAYERS_PER_MATCH: 4,        // Normal mode is 1v1v1v1 (4 real players, no bots)
   COUNTDOWN_S: 15,             // seconds between "queue is full" and teleport
   RESPAWN_DELAY_S: 4,          // seconds before you come back while your Beacon stands
   RETURN_TO_LOBBY_S: 12,       // seconds after a win before everyone goes back
@@ -19,8 +18,8 @@ BB.CONFIG = {
 
   // ---- World ------------------------------------------------------------
   DAY_LENGTH_S: 600,           // one full day and night = 10 minutes
-  PLAYER_ISLAND_WIDTH: 30,     // Normal mode player island (~30 blocks)
-  MIDDLE_ISLAND_WIDTH: 24,     // Normal mode middle island (~24 blocks)
+  PLAYER_ISLAND_WIDTH: 30,     // player island (~30 blocks), in Duels and Normal
+  MIDDLE_ISLAND_WIDTH: 24,     // middle island (~24 blocks), in Duels and Normal
   ISLAND_GAP: 12,              // empty void between a player island and the middle island
   LOBBY_ISLAND_WIDTH: 52,      // the walkable lobby hub
   VOID_Y: -45,                 // falling below this height counts as falling into the void
@@ -46,11 +45,12 @@ BB.CONFIG = {
   STEP_HEIGHT: 0.55,           // you walk up half blocks and ramps without jumping
 
   // ---- Physics: how movement feels ---------------------------------------
-  // Like real life, you need a moment to speed up and to stop, you keep your
-  // speed when you jump, and in the air you can only steer a little.
+  // You need a short moment to speed up, and in the air you can only steer a
+  // little. Let go of the keys and you stop at once: you never slide or drift on.
   GROUND_ACCEL: 36,            // speeding up on the ground (blocks per second²)
-  GROUND_FRICTION: 28,         // slowing down when you let go
+  GROUND_FRICTION: 220,        // stopping when you let go (bigger = sooner)
   AIR_ACCEL: 7,                // steering in the air
+  AIR_STOP: 60,                // stopping in the air when you let go
   AIR_DRAG: 0.2,               // air slows you a tiny bit
   MAX_FALL: 38,                // the fastest you can fall (air resistance)
   STAND_HEIGHT: 1.75,

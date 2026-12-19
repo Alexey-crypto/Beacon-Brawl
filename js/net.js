@@ -8,7 +8,7 @@
 //     platform's "room" connects everyone who has the page open right now.
 //  2. LOCAL TEST: when you open index.html from your computer, every browser
 //     tab/window of the game on this computer joins the same local room
-//     (using the browser's BroadcastChannel). Open 4 windows = 4 players.
+//     (using the browser's BroadcastChannel). Open 2 windows = 2 players.
 //
 // The commands (the "room" interface):
 //   emit(topic, data)        send a message to everyone (you hear your own too)

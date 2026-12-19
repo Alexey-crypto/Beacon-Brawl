@@ -1,13 +1,14 @@
 // =============================================================================
 // lobby.js — walking around the LOBBY with other real players, and
-// MATCHMAKING: step on the Normal pad to queue. When 4 players are queued,
-// a 15-second countdown starts, then everyone teleports to their island.
+// MATCHMAKING: step on a mode's pad to queue. When enough players are queued
+// for that mode (2 for Duels, 4 for Normal), a 15-second countdown starts, then everyone teleports to their island.
 //
 // How matchmaking works without a separate server:
-//  - Everyone shares "I am queued since <time>" in their presence.
-//  - Every screen sorts the queue the same way. The first 4 form a match.
-//  - The first of those 4 who is allowed to host becomes the LEADER: it sends
-//    a 'mm' message with the match id, the seed and the 4 players, and runs
+//  - Everyone shares "I am queued for <mode> since <time>" in their presence.
+//  - Every screen sorts the queue of a mode the same way. The first 2 (Duels)
+//    or 4 (Normal) form a match.
+//  - The first of those who is allowed to host becomes the LEADER: it sends
+//    a 'mm' message with the match id, the mode, the seed and the players, and runs
 //    the host for that match. Extra players stay queued for the next match.
 // =============================================================================
 (function () {
@@ -30,6 +31,7 @@
       this.scene.add(this.avatar);
       this.others = new Map();     // peer -> { av, target, name }
       this.queued = false; this.queuedAt = 0;
+      this.queueMode = 'normal';   // which mode I queue for
       this.pending = null;         // the match we are counting down to
       this.onPadPrev = null;
       this.lastPos = 0;
@@ -52,15 +54,16 @@
         a: (this.player.moving ? 1 : 0) | (this.player.crouching ? 2 : 0) | (this.player.swimming ? 4 : 0) | (this.player.sprinting ? 8 : 0),
         st: this.pending ? 'starting' : this.queued ? 'queue' : 'idle',
         qa: this.queued ? this.queuedAt : null,
+        qm: this.queued ? this.queueMode : null,
         ch: BB.net.canHost ? 1 : 0,
         tr: this.trophies,
       }, extra || {}));
     }
 
-    // Join / leave the Normal queue.
-    joinQueue(at) {
-      if (this.queued || this.pending) return;
-      this.queued = true; this.queuedAt = at || Date.now();
+    // Join the queue of a mode (or switch to it), and leave it again.
+    joinQueue(mode = 'normal', at) {
+      if (this.pending || !BB.openMode(mode) || (this.queued && this.queueMode === mode)) return;
+      this.queued = true; this.queueMode = mode; this.queuedAt = at || Date.now();
       BB.audio.play('queue');
       this.share();
     }
@@ -97,38 +100,38 @@
       this.updateQueue();
     }
 
-    // Everyone in the queue, sorted the same way on every screen.
-    queueList() {
+    // Everyone in the queue of a mode (or of all modes), sorted the same way on every screen.
+    queueList(mode) {
       return this.room.peers()
-        .filter(p => p.presence && p.presence.st === 'queue' && typeof p.presence.qa === 'number')
+        .filter(p => p.presence && p.presence.st === 'queue' && typeof p.presence.qa === 'number' && (!mode || (p.presence.qm || 'normal') === mode))
         .sort((a, b) => (a.presence.qa - b.presence.qa) || (a.peer < b.peer ? -1 : 1));
     }
 
     updateQueue() {
-      const N = C.PLAYERS_PER_MATCH;
       const away = this.game.current !== this && !!this.game.current;   // I am in a match: count everyone
       const here = this.room.peers().filter(p => p.presence && p.presence.n && (away || p.presence.st !== 'match')).length;
       BB.hud.lobbyCount(here);
       if (this.pending) return;
       if (!this.queued) return;
-      const q = this.queueList();
+      const M = BB.openMode(this.queueMode), N = M.n, title = M.name + ' (' + M.tag + ')';
+      const q = this.queueList(M.id);
       const pos = q.findIndex(p => p.sameTab);
       if (pos < 0) return;
       const group = q.slice(0, N);
-      if (pos >= N) BB.hud.queue('Normal (1v1v1v1) · match full, you are next in line (' + (pos - N + 1) + ')');
-      else BB.hud.queue('Normal (1v1v1v1) · waiting for players ' + Math.min(q.length, N) + '/' + N);
+      if (pos >= N) BB.hud.queue(title + ' · match full, you are next in line (' + (pos - N + 1) + ')');
+      else BB.hud.queue(title + ' · waiting for players ' + Math.min(q.length, N) + '/' + N);
       // Am I the leader of a full group? Then start the match.
       if (group.length === N && pos < N) {
         const leader = group.find(p => p.presence.ch);
-        if (!leader) { BB.hud.queue('Normal · someone who can host must join this queue'); return; }
-        if (leader.sameTab && !this.leading) this.startMatch(group);
+        if (!leader) { BB.hud.queue(title + ' · someone who can host must join this queue'); return; }
+        if (leader.sameTab && !this.leading) this.startMatch(group, M.id);
       }
     }
 
-    startMatch(group) {
+    startMatch(group, mode) {
       this.leading = true;
       const info = {
-        id: BB.util.id(10),
+        id: BB.util.id(10), mode,
         seed: Math.floor(Math.random() * 2147483647),
         host: BB.net.myPeer,
         players: group.map((p, slot) => ({
@@ -152,12 +155,13 @@
     // trusted as they are: anything odd is refused or cleaned up.
     checkMatch(d, sender) {
       if (!d || typeof d.id !== 'string' || !/^[a-z0-9]{4,16}$/.test(d.id) || !Number.isInteger(d.seed)) return null;
-      if (!Array.isArray(d.players) || d.players.length !== C.PLAYERS_PER_MATCH) return null;
+      const mode = BB.openMode(d.mode === undefined ? 'normal' : d.mode);
+      if (!mode || !Array.isArray(d.players) || d.players.length !== mode.n) return null;
       if (!d.players.every((p, i) => p && p.slot === i && typeof p.peer === 'string')) return null;
       if (new Set(d.players.map(p => p.peer)).size !== d.players.length) return null;
       // Only a player of that match may start it, and that player hosts it.
       if (d.host !== sender || !d.players.some(p => p.peer === sender)) return null;
-      return { id: d.id, seed: d.seed, host: d.host, players: d.players.map((p, slot) => ({
+      return { id: d.id, mode: mode.id, seed: d.seed, host: d.host, players: d.players.map((p, slot) => ({
         peer: p.peer, slot,
         name: BB.util.cleanName(p.name) || 'Player' + (slot + 1),
         color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : '#8a86a8',
@@ -169,6 +173,7 @@
     onMatchmake(m) {
       const info = this.checkMatch(m.data, m.peer);
       if (!info || this.pending || !info.players.some(p => p.peer === BB.net.myPeer)) return;
+      if (this.queued && this.queueMode !== info.mode) return;   // I switched to another mode meanwhile
       this.pending = { info, at: performance.now() + C.COUNTDOWN_S * 1000, last: -1 };
       this.queued = false;
       // A timer as well as the frame loop, so a window in the background still teleports.
@@ -192,7 +197,7 @@
     cancelPending(requeue) {
       this.pending = null; this.leading = false; clearInterval(this.mmRepeat);
       BB.hud.banner(null);
-      if (requeue) { this.queued = false; this.joinQueue(this.queuedAt || Date.now()); } else this.share({ mid: null });
+      if (requeue) { this.queued = false; this.joinQueue(this.queueMode, this.queuedAt); } else this.share({ mid: null });
     }
 
     update(dt) {
@@ -204,8 +209,8 @@
       let onPad = null;
       if (P.onGround && P.box.y < 1.4) for (const pad of this.map.pads) if (Math.hypot(P.box.x - pad.x, P.box.z - pad.z) < 1.6) onPad = pad;
       if (onPad && onPad !== this.onPadPrev) {
-        if (onPad.mode.open) { if (!this.queued && !this.pending) this.joinQueue(); }
-        else { BB.hud.toast(onPad.mode.name + ' (' + onPad.mode.tag + ') opens in the Crew Update (1.3). Normal is open now!'); BB.audio.play('deny'); }
+        if (onPad.mode.open) this.joinQueue(onPad.mode.id);
+        else { BB.hud.toast(onPad.mode.name + ' (' + onPad.mode.tag + ') opens in a later update. Duels and Normal are open now!'); BB.audio.play('deny'); }
       }
       this.onPadPrev = onPad;
 
@@ -221,7 +226,7 @@
         const left = Math.ceil((this.pending.at - now) / 1000);
         if (left !== this.pending.last) {
           this.pending.last = left;
-          if (left > 0) { BB.hud.queue(null); BB.hud.banner('Starting in ' + left, 'All ' + C.PLAYERS_PER_MATCH + ' players are in. Get ready!', 0); BB.audio.play('count'); }
+          if (left > 0) { BB.hud.queue(null); BB.hud.banner('Starting in ' + left, (this.pending.info.players.length === 2 ? 'Both' : 'All ' + this.pending.info.players.length) + ' players are in. Get ready!', 0); BB.audio.play('count'); }
           else if (!this.pending.entered) { this.pending.entered = true; BB.hud.banner('Teleporting to your island…', '', 0); BB.audio.play('teleport'); this.game.enterMatch(); }
         }
       }
@@ -257,7 +262,7 @@
       this.pending = null; this.leading = false; this.queued = false;
       this.player.teleport(...this.map.spawn, Math.PI);
       this.share({ mid: null });
-      if (opts && opts.requeue) this.joinQueue();
+      if (opts && opts.requeue) this.joinQueue(opts.requeue);
     }
   };
 })();

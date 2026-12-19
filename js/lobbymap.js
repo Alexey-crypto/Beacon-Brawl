@@ -1,7 +1,7 @@
 // =============================================================================
 // lobbymap.js — builds the 3D LOBBY hub island (about 52 blocks wide):
 // a stone-brick plaza ringed by grass and trees, a climbable center Beacon,
-// five mode portals in a half circle (only Normal is open in 1.0), two
+// five mode portals in a half circle (Duels and Normal are open), two
 // parkour courses (an easy one ending at a gold trophy and a harder Sky course
 // ending at a teal trophy), a fountain, lamp posts that glow at night, and a
 // border wall around the edge.
@@ -9,14 +9,16 @@
 (function () {
   const B = BB.B;
 
-  // Mode portals. Only Normal is playable in version 1.0.
+  // Mode portals. `open` modes can be played; n = how many real players a match needs.
   BB.MODES = [
-    { id: 'duels',   name: 'Duels',   tag: '1v1',     n: 2,  color: 0xff5a5a, css: '#ff8a8a', open: false },
+    { id: 'duels',   name: 'Duels',   tag: '1v1',     n: 2,  color: 0xff5a5a, css: '#ff8a8a', open: true },
     { id: 'normal',  name: 'Normal',  tag: '1v1v1v1', n: 4,  color: 0x5ab4ff, css: '#8acbff', open: true },
     { id: 'doubles', name: 'Doubles', tag: '2v2v2v2', n: 8,  color: 0x5adf7a, css: '#8af0a0', open: false },
     { id: 'trios',   name: 'Trios',   tag: '3v3v3v3', n: 12, color: 0xffd24a, css: '#ffe07a', open: false },
     { id: 'squads',  name: 'Squads',  tag: '4v4v4v4', n: 16, color: 0xc08aff, css: '#d4b0ff', open: false },
   ];
+  // Find a mode that can be played by its id (undefined if there is none).
+  BB.openMode = (id) => BB.MODES.find(m => m.id === id && m.open);
 
   BB.buildLobby = function (world, scene, sky) {
     const rnd = BB.util.rng(41);

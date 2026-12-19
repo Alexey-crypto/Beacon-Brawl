@@ -22,7 +22,6 @@ window.BB = window.BB || {};
 
 BB.CONFIG = {
   // ---- Matches ----------------------------------------------------------
-  PLAYERS_PER_MATCH: 4,        // Normal mode is 1v1v1v1 (4 real players, no bots)
   COUNTDOWN_S: 15,             // seconds between "queue is full" and teleport
   RESPAWN_DELAY_S: 4,          // seconds before you come back while your Beacon stands
   RETURN_TO_LOBBY_S: 12,       // seconds after a win before everyone goes back
@@ -30,8 +29,8 @@ BB.CONFIG = {
 
   // ---- World ------------------------------------------------------------
   DAY_LENGTH_S: 600,           // one full day and night = 10 minutes
-  PLAYER_ISLAND_WIDTH: 30,     // Normal mode player island (~30 blocks)
-  MIDDLE_ISLAND_WIDTH: 24,     // Normal mode middle island (~24 blocks)
+  PLAYER_ISLAND_WIDTH: 30,     // player island (~30 blocks), in Duels and Normal
+  MIDDLE_ISLAND_WIDTH: 24,     // middle island (~24 blocks), in Duels and Normal
   ISLAND_GAP: 12,              // empty void between a player island and the middle island
   LOBBY_ISLAND_WIDTH: 52,      // the walkable lobby hub
   VOID_Y: -45,                 // falling below this height counts as falling into the void
@@ -57,11 +56,12 @@ BB.CONFIG = {
   STEP_HEIGHT: 0.55,           // you walk up half blocks and ramps without jumping
 
   // ---- Physics: how movement feels ---------------------------------------
-  // Like real life, you need a moment to speed up and to stop, you keep your
-  // speed when you jump, and in the air you can only steer a little.
+  // You need a short moment to speed up, and in the air you can only steer a
+  // little. Let go of the keys and you stop at once: you never slide or drift on.
   GROUND_ACCEL: 36,            // speeding up on the ground (blocks per second²)
-  GROUND_FRICTION: 28,         // slowing down when you let go
+  GROUND_FRICTION: 220,        // stopping when you let go (bigger = sooner)
   AIR_ACCEL: 7,                // steering in the air
+  AIR_STOP: 60,                // stopping in the air when you let go
   AIR_DRAG: 0.2,               // air slows you a tiny bit
   MAX_FALL: 38,                // the fastest you can fall (air resistance)
   STAND_HEIGHT: 1.75,
@@ -1210,14 +1210,14 @@ BB.World = class {
 })();
 
 // =============================================================================
-// islands.js — builds the MATCH MAP: 4 equal player islands around 1 middle
-// island (the Lumite Crater), all at the same height. The player islands are
-// "Crystal camps".
+// islands.js — builds the MATCH MAP: equal player islands (4 in Normal, 2 facing
+// each other in Duels) around 1 middle island (the Lumite Crater), all at the same
+// height. The player islands are "Crystal camps".
 //
 // How fairness is guaranteed: we generate ONE player island from the match's
-// seed, then place a copy of it, turned to face the middle, on each of the
-// 4 sides. Every player island therefore has exactly the same size, height,
-// terrain and resources. A new seed each match gives new islands every match.
+// seed, then place a copy of it, turned to face the middle, on each
+// side that has a player. Every player island therefore has exactly the same
+// size, height, terrain and resources. A new seed each match gives new islands every match.
 // (Open decision in the design doc: "unique islands with equal resources, or
 // mirror copies". This build uses turned copies; easy to change later.)
 // =============================================================================
@@ -1546,15 +1546,17 @@ BB.World = class {
   const turn = (x, z, k) => k === 0 ? [x, z] : k === 1 ? [-z, x] : k === 2 ? [-x, -z] : [z, -x];
 
   // ---------------------------------------------------------------------------
-  // Build the whole Normal-mode map into `world` from one seed.
+  // Build the whole map of a mode into `world` from one seed.
   // ---------------------------------------------------------------------------
-  BB.buildMatchMap = function (world, seed) {
+  BB.buildMatchMap = function (world, seed, mode) {
     const C = BB.CONFIG;
     const tpl = playerIsland(seed);
     const Rm = Math.floor(C.MIDDLE_ISLAND_WIDTH / 2);
     const D = tpl.R + Rm + C.ISLAND_GAP;
-    // slot 0 north, 1 east, 2 south, 3 west. k = turns so that "front" faces the middle.
-    const SLOTS = [{ cx: 0, cz: -D, k: 2 }, { cx: D, cz: 0, k: 3 }, { cx: 0, cz: D, k: 0 }, { cx: -D, cz: 0, k: 1 }];
+    // k = turns so that "front" faces the middle.
+    const north = { cx: 0, cz: -D, k: 2 }, east = { cx: D, cz: 0, k: 3 }, south = { cx: 0, cz: D, k: 0 }, west = { cx: -D, cz: 0, k: 1 };
+    // Duels: two islands, one on each side of the middle. Otherwise one on every side.
+    const SLOTS = mode === 'duels' ? [north, south] : [north, east, south, west];
     const islands = SLOTS.map((s, slot) => {
       const at = (lx, lz) => { const [x, z] = turn(lx, lz, s.k); return [s.cx + x, s.cz + z]; };
       for (const [key, id] of tpl.cells) {
@@ -1599,7 +1601,7 @@ BB.World = class {
 // =============================================================================
 // lobbymap.js — builds the 3D LOBBY hub island (about 52 blocks wide):
 // a stone-brick plaza ringed by grass and trees, a climbable center Beacon,
-// five mode portals in a half circle (only Normal is open in 1.0), two
+// five mode portals in a half circle (Duels and Normal are open), two
 // parkour courses (an easy one ending at a gold trophy and a harder Sky course
 // ending at a teal trophy), a fountain, lamp posts that glow at night, and a
 // border wall around the edge.
@@ -1607,14 +1609,16 @@ BB.World = class {
 (function () {
   const B = BB.B;
 
-  // Mode portals. Only Normal is playable in version 1.0.
+  // Mode portals. `open` modes can be played; n = how many real players a match needs.
   BB.MODES = [
-    { id: 'duels',   name: 'Duels',   tag: '1v1',     n: 2,  color: 0xff5a5a, css: '#ff8a8a', open: false },
+    { id: 'duels',   name: 'Duels',   tag: '1v1',     n: 2,  color: 0xff5a5a, css: '#ff8a8a', open: true },
     { id: 'normal',  name: 'Normal',  tag: '1v1v1v1', n: 4,  color: 0x5ab4ff, css: '#8acbff', open: true },
     { id: 'doubles', name: 'Doubles', tag: '2v2v2v2', n: 8,  color: 0x5adf7a, css: '#8af0a0', open: false },
     { id: 'trios',   name: 'Trios',   tag: '3v3v3v3', n: 12, color: 0xffd24a, css: '#ffe07a', open: false },
     { id: 'squads',  name: 'Squads',  tag: '4v4v4v4', n: 16, color: 0xc08aff, css: '#d4b0ff', open: false },
   ];
+  // Find a mode that can be played by its id (undefined if there is none).
+  BB.openMode = (id) => BB.MODES.find(m => m.id === id && m.open);
 
   BB.buildLobby = function (world, scene, sky) {
     const rnd = BB.util.rng(41);
@@ -2127,7 +2131,8 @@ BB.Sky = class {
 //
 // Desktop: WASD / arrows walk, double-tap W or hold R to sprint, Space jumps, mouse looks (click the game to
 // capture the mouse, Esc to free it), left button mines/attacks, right button
-// places. If the mouse cannot be captured, drag with the right button to look.
+// places. If the mouse cannot be captured, moving it over the game looks around
+// and the left and right arrow keys turn. The view never turns by itself.
 // Mobile: left thumb stick to walk, drag on the right side to look, buttons.
 // =============================================================================
 BB.Input = class {
@@ -2183,13 +2188,15 @@ BB.Input = class {
       if (k === 'meta') { this.keys = {}; this.sprintTap = false; }
       if (k === 'w' || k === 'arrowup') this.sprintTap = false;   // letting go of W ends a double-tap sprint
     });
-    addEventListener('blur', () => { this.keys = {}; this.mining = false; this.sprintTap = false; });
+    // The game is not in front anymore: let go of everything, so you never walk on by yourself.
+    addEventListener('blur', () => { this.letGo(); endTouch(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { this.letGo(); endTouch(); } });
 
     // Mouse look with "pointer lock" (the cursor disappears and the mouse turns the camera).
     // Some browsers and embedded pages refuse to capture the mouse, and every
     // browser refuses for about a second after you press Esc. Then we use the
-    // FALLBACK: just move the mouse to turn the camera, and hold the cursor
-    // near the left or right edge of the screen to keep turning. Every click
+    // FALLBACK: just move the mouse to turn the camera, and use the left and
+    // right arrow keys to turn further than the screen is wide. Every click
     // tries to capture the mouse again, so it switches back when it can.
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === c;
@@ -2198,7 +2205,7 @@ BB.Input = class {
     const failed = () => {
       if (!this.lockFailed && !this.lockHintShown && BB.hud) {
         this.lockHintShown = true;
-        BB.hud.toast('Move the mouse to look around. Hold it near the screen edge to keep turning.');
+        BB.hud.toast('Move the mouse to look around. The left and right arrow keys turn you too.');
       }
       this.lockFailed = true; this.lastLockFail = performance.now();
     };
@@ -2229,9 +2236,18 @@ BB.Input = class {
       }
     });
     addEventListener('mousemove', e => {
+      // The first move after the cursor comes back over the game is one big
+      // jump from where it left. That must not swing the view around.
+      const back = !this.mouse.inside;
       this.mouse.x = e.clientX; this.mouse.y = e.clientY; this.mouse.inside = true;
-      if (this.locked) { this.lookDX += e.movementX; this.lookDY += e.movementY; }
-      else if (this.lockFailed && this.enabled && !rDrag && !this.menuOpen()) { this.lookDX += e.movementX || 0; this.lookDY += e.movementY || 0; }
+      if (this.locked) {
+        // Browsers sometimes report one huge false jump; nobody moves that far in one step.
+        if (Math.abs(e.movementX) < 400 && Math.abs(e.movementY) < 400) { this.lookDX += e.movementX; this.lookDY += e.movementY; }
+      }
+      else if (this.lockFailed && this.enabled && !rDrag && !this.menuOpen()) {
+        if (back || !document.hasFocus()) return;   // only while you are really playing
+        this.lookDX += e.movementX || 0; this.lookDY += e.movementY || 0;
+      }
       else if (rDrag) { const dx = e.clientX - rDrag.x, dy = e.clientY - rDrag.y; rDrag.moved += Math.abs(dx) + Math.abs(dy); rDrag.x = e.clientX; rDrag.y = e.clientY; this.lookDX += dx * 1.4; this.lookDY += dy * 1.4; }
     });
     document.addEventListener('mouseleave', () => { this.mouse.inside = false; });
@@ -2258,6 +2274,7 @@ BB.Input = class {
       }
       e.preventDefault();
     }, { passive: false });
+    const endTouch = () => { stickId = lookId = null; this.stick.x = this.stick.y = 0; knob.style.transform = ''; stickEl.hidden = true; };
     const end = e => {
       for (const t of e.changedTouches) {
         if (t.identifier === stickId) { stickId = null; this.stick.x = this.stick.y = 0; knob.style.transform = ''; stickEl.hidden = true; }
@@ -2280,29 +2297,30 @@ BB.Input = class {
 
   // Movement wanted this frame: forward (-1..1) and sideways (-1..1).
   move() {
-    if (!this.enabled) return { f: 0, s: 0 };
-    const k = this.keys;
+    if (!this.active()) return { f: 0, s: 0 };
+    const k = this.keys, turning = this.lockFailed && !this.locked;   // then the side arrows turn you
     let f = ((k.w || k.arrowup) ? 1 : 0) - ((k.s || k.arrowdown) ? 1 : 0);
-    let s = ((k.d || k.arrowright) ? 1 : 0) - ((k.a || k.arrowleft) ? 1 : 0);
+    let s = ((k.d || (k.arrowright && !turning)) ? 1 : 0) - ((k.a || (k.arrowleft && !turning)) ? 1 : 0);
     if (this.stick.x || this.stick.y) { f = -this.stick.y; s = this.stick.x; }
     return { f, s };
   }
-  jumpHeld() { return this.enabled && !!this.keys[' ']; }
+  // Can you move? Not while the shop or the help is open.
+  active() { return this.enabled && !this.menuOpen(); }
+  letGo() { this.keys = {}; this.mining = false; this.sprintTap = false; }
+  jumpHeld() { return this.active() && !!this.keys[' ']; }
   // Sprint: hold R, double-tap W and keep holding it, or tap the Sprint button on a touch screen.
-  sprintHeld() { return this.enabled && (!!this.keys.r || this.sprintTap || this.sprintToggle); }
+  sprintHeld() { return this.active() && (!!this.keys.r || this.sprintTap || this.sprintToggle); }
   // Crouch: hold Shift or C (or tap the Crouch button on a touch screen to switch it on/off).
-  crouchHeld() { return this.enabled && (!!this.keys.shift || !!this.keys.c || this.crouchToggle); }
+  crouchHeld() { return this.active() && (!!this.keys.shift || !!this.keys.c || this.crouchToggle); }
   // Was this one-shot action triggered this frame? (keys come in as 'key:e' etc.)
   took(name) { if (this.pressed.has(name)) { this.pressed.delete(name); return true; } return false; }
   endFrame() {
     this.pressed.clear(); this.lookDX = 0; this.lookDY = 0; this.wheel = 0;
-    // Fallback look: the cursor resting near the left or right edge keeps turning you.
     const now = performance.now(), dt = Math.min(0.1, (now - this.lastEnd) / 1000); this.lastEnd = now;
-    if (this.lockFailed && !this.locked && this.enabled && this.mouse.inside && !this.touch && !this.menuOpen()) {
-      const edge = Math.max(40, innerWidth * 0.06), x = this.mouse.x;
-      if (x < edge) this.lookDX = -380 * dt * (1 - x / edge);
-      else if (x > innerWidth - edge) this.lookDX = 380 * dt * (1 - (innerWidth - x) / edge);
-    }
+    // The window lost the keyboard without telling us: let go of everything.
+    if (!this.touch && !document.hasFocus()) this.letGo();
+    // Mouse not captured: the left and right arrow keys turn you, only while you hold them.
+    if (this.lockFailed && !this.locked && this.active()) this.lookDX = ((this.keys.arrowright ? 1 : 0) - (this.keys.arrowleft ? 1 : 0)) * 600 * dt;
   }
   // While the help or shop is open, moving the mouse must not turn the camera.
   menuOpen() { return document.body.classList.contains('menu'); }
@@ -2446,8 +2464,8 @@ BB.LocalPlayer = class {
     } else if (this.onGround) {
       push(len > 0 ? C.GROUND_ACCEL : C.GROUND_FRICTION);
     } else {
-      // In the air you keep your speed (momentum) and can only steer a little.
-      if (len > 0) push(C.AIR_ACCEL);
+      // In the air you can only steer a little. Let go and you stop moving forward.
+      push(len > 0 ? C.AIR_ACCEL : C.AIR_STOP);
       const k = Math.max(0, 1 - C.AIR_DRAG * dt); this.vel.x *= k; this.vel.z *= k;
     }
 
@@ -2554,8 +2572,8 @@ BB.LocalPlayer = class {
   //     between your head and the camera; we stop just before the nearest one,
   //  3. a last check makes sure the space around the lens itself is empty.
   // If a wall behind you would push the camera into your head, the camera
-  // rises up over you (like a crane), or swings a little to the side, and
-  // keeps looking at you.
+  // rises up over you (like a crane). It never swings around you: only your
+  // mouse turns the view.
   updateCamera() {
     const b = this.box, W = this.world;
     const head = new THREE.Vector3(b.x, b.y + b.h - 0.2 - this.landDip, b.z);
@@ -2606,36 +2624,28 @@ BB.LocalPlayer = class {
       while (dist > 0 && inBlock(spot.copy(start).addScaledVector(dir, dist))) dist = Math.max(0, dist - 0.1);
       return dist;
     };
-    // The camera direction turned sideways by "turn" (in radians).
-    const turned = (turn) => new THREE.Vector3(Math.sin(this.camYaw + turn) * cp, dir.y, Math.cos(this.camYaw + turn) * cp);
-    // Try the normal spot first, then higher above your head, then swung a
-    // little to each side, until the camera fits at least MIN blocks away.
+    // Try the normal spot first, then higher above your head, until the
+    // camera fits at least MIN blocks away.
     const MIN = Math.min(2.2, this.camDist);
-    let lift = 0, turn = 0, dist = -1;
+    let lift = 0, dist = -1;
     const roof = W.raycast(base.x, base.y, base.z, 0, 1, 0, 4.5);
     const maxLift = roof ? Math.max(0, roof.dist - 0.5) : 4;
-    search:
-    for (const t of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3, 3.1]) {
-      const d0 = turned(t);
-      for (let l = 0; l <= maxLift + 0.001; l += 0.5) {
-        const d = freeDist(base.clone().setY(base.y + l), d0);
-        if (d > dist + 0.05) { dist = d; lift = l; turn = t; }
-        if (d >= MIN) break search;
-      }
+    for (let l = 0; l <= maxLift + 0.001 && dist < MIN; l += 0.5) {
+      const d = freeDist(base.clone().setY(base.y + l), dir);
+      if (d > dist + 0.05) { dist = d; lift = l; }
     }
     // Move smoothly between spots, but jump at once if the smooth spot is blocked.
     const ease = (now, want, k) => now === undefined ? want : now + (want - now) * k;
     this.camLift = ease(this.camLift, lift, 0.15);
-    this.camTurn = ease(this.camTurn, turn, 0.15);
     this.camNow = this.camNow === undefined || dist < this.camNow ? dist : ease(this.camNow, dist, 0.15);
     const start = base.clone().setY(base.y + this.camLift);
-    let camDir = turned(this.camTurn);
-    if (inBlock(spot.copy(start).addScaledVector(camDir, this.camNow))) {
-      this.camLift = lift; this.camTurn = turn; this.camNow = dist;
-      start.setY(base.y + lift); camDir = turned(turn);
+    if (inBlock(spot.copy(start).addScaledVector(dir, this.camNow))) {
+      this.camLift = lift; this.camNow = dist;
+      start.setY(base.y + lift);
     }
-    this.camClose = false;   // your own character is shown
-    this.camera.position.copy(start).addScaledVector(camDir, this.camNow);
+    // Your own character is shown, unless there is no room and it would fill the screen.
+    this.camClose = this.camNow < 0.9 && this.camLift < 0.9;
+    this.camera.position.copy(start).addScaledVector(dir, this.camNow);
     // Always look at the same aim point, so the crosshair stays steady
     // even when the camera rises over you.
     this.camera.lookAt(base.x - dir.x * 10, base.y - dir.y * 10, base.z - dir.z * 10);
@@ -3078,7 +3088,7 @@ BB.music = {
 //     platform's "room" connects everyone who has the page open right now.
 //  2. LOCAL TEST: when you open index.html from your computer, every browser
 //     tab/window of the game on this computer joins the same local room
-//     (using the browser's BroadcastChannel). Open 4 windows = 4 players.
+//     (using the browser's BroadcastChannel). Open 2 windows = 2 players.
 //
 // The commands (the "room" interface):
 //   emit(topic, data)        send a message to everyone (you hear your own too)
@@ -3266,14 +3276,14 @@ BB.music = {
   BB.emptyInv = emptyInv;
 
   BB.Host = class {
-    // info = { id, seed, players: [{ peer, name, color, body, slot }] }
+    // info = { id, mode, seed, players: [{ peer, name, color, body, slot }] }
     // from = optional match client to take over from (if the old host left)
     constructor(room, info, from) {
       this.room = room;
       this.info = info;
       // The host's OWN copy of the world (separate from what it draws on screen).
       const fresh = new BB.World();
-      this.map = BB.buildMatchMap(fresh, info.seed);
+      this.map = BB.buildMatchMap(fresh, info.seed, info.mode);
       this.fair = BB.fairnessCheck(fresh, this.map);
       // Remember where every respawning resource started, to grow it back later.
       this.origin = new Map();
@@ -3699,13 +3709,13 @@ BB.music = {
   }
 
   BB.Match = class {
-    // info = { id, seed, players: [{ peer, name, color, body, slot }], host }
+    // info = { id, mode, seed, players: [{ peer, name, color, body, slot }], host }
     constructor(game, info, room) {
       this.game = game; this.info = info; this.room = room;
       this.scene = new THREE.Scene();
       this.sky = new BB.Sky(this.scene, { extent: 46, fogNear: 160, fogFar: 420 });
       this.world = new BB.World();
-      this.map = BB.buildMatchMap(this.world, info.seed);
+      this.map = BB.buildMatchMap(this.world, info.seed, info.mode);
       this.view = new BB.WorldView(this.world, this.scene);
       this.me = info.players.find(p => p.peer === BB.net.myPeer);
       this.mySlot = this.me ? this.me.slot : -1;
@@ -3925,7 +3935,7 @@ BB.music = {
         }
         case 'start':
           this.started = true;
-          BB.hud.banner('Go!', this.info.practice ? 'Practice alone: mine, build, shop and cross to the other islands.' : 'Break the other Beacons. Last one standing wins.', this.info.practice ? 3500 : 2200);
+          BB.hud.banner('Go!', this.info.practice ? 'Practice alone: mine, build, shop and cross to the other islands.' : this.info.mode === 'duels' ? 'Break the other Beacon, then knock the other player out.' : 'Break the other Beacons. Last one standing wins.', this.info.practice ? 3500 : 2200);
           BB.audio.play('go');
           break;
         case 'win': {
@@ -4174,10 +4184,11 @@ BB.music = {
         if (p.av.userData.hurt > 0) { const h = p.av.userData.hurt = Math.max(0, p.av.userData.hurt - dt); p.av.userData.body.position.y = Math.sin(h * 40) * 0.05; }
       }
 
-      // Camera: behind you while alive; slowly circling the map while out.
+      // Camera: behind you while alive; a still view over the map while out
+      // (it turns only when you move the mouse).
       const out = this.mySlot < 0 || this.players[this.mySlot].out;
       if (out || this.over) {
-        const t = now / 1000 * 0.06 + P.camYaw * 0.3;
+        const t = P.camYaw;
         const r = this.map.D + 30;
         this.game.camera.position.set(Math.sin(t) * r, 45, Math.cos(t) * r);
         this.game.camera.lookAt(0, -4, 0);
@@ -4195,11 +4206,13 @@ BB.music = {
       BB.audio.ambient(dt, this.world, this.sky.night);
       if (alive && this.started && this.players[this.mySlot].hp <= 6 && now > (this.nextBeat || 0)) { this.nextBeat = now + 1100; BB.audio.play('heartbeat'); }
       const standing = this.players.filter(p => !p.out).length;
-      BB.music.setLevel(!this.started || this.over ? 0 : standing <= 2 && !this.info.practice ? 2 : 1);
+      // In a duel there are always two, so there it starts when a Beacon breaks.
+      const finale = standing <= 2 && !this.info.practice && (this.players.length > 2 || this.beacons.some(b => b.broken));
+      BB.music.setLevel(!this.started || this.over ? 0 : finale ? 2 : 1);
       this.view.update();
       BB.hud.tick(this, now);
 
-      if (this.returnAt && now > this.returnAt) { this.returnAt = 0; this.game.backToLobby({ requeue: this.requeue }); }
+      if (this.returnAt && now > this.returnAt) { this.returnAt = 0; this.game.backToLobby({ requeue: this.requeue && (this.info.mode || 'normal') }); }
       inp.endFrame();
     }
 
@@ -4216,14 +4229,15 @@ BB.music = {
 
 // =============================================================================
 // lobby.js — walking around the LOBBY with other real players, and
-// MATCHMAKING: step on the Normal pad to queue. When 4 players are queued,
-// a 15-second countdown starts, then everyone teleports to their island.
+// MATCHMAKING: step on a mode's pad to queue. When enough players are queued
+// for that mode (2 for Duels, 4 for Normal), a 15-second countdown starts, then everyone teleports to their island.
 //
 // How matchmaking works without a separate server:
-//  - Everyone shares "I am queued since <time>" in their presence.
-//  - Every screen sorts the queue the same way. The first 4 form a match.
-//  - The first of those 4 who is allowed to host becomes the LEADER: it sends
-//    a 'mm' message with the match id, the seed and the 4 players, and runs
+//  - Everyone shares "I am queued for <mode> since <time>" in their presence.
+//  - Every screen sorts the queue of a mode the same way. The first 2 (Duels)
+//    or 4 (Normal) form a match.
+//  - The first of those who is allowed to host becomes the LEADER: it sends
+//    a 'mm' message with the match id, the mode, the seed and the players, and runs
 //    the host for that match. Extra players stay queued for the next match.
 // =============================================================================
 (function () {
@@ -4246,6 +4260,7 @@ BB.music = {
       this.scene.add(this.avatar);
       this.others = new Map();     // peer -> { av, target, name }
       this.queued = false; this.queuedAt = 0;
+      this.queueMode = 'normal';   // which mode I queue for
       this.pending = null;         // the match we are counting down to
       this.onPadPrev = null;
       this.lastPos = 0;
@@ -4268,15 +4283,16 @@ BB.music = {
         a: (this.player.moving ? 1 : 0) | (this.player.crouching ? 2 : 0) | (this.player.swimming ? 4 : 0) | (this.player.sprinting ? 8 : 0),
         st: this.pending ? 'starting' : this.queued ? 'queue' : 'idle',
         qa: this.queued ? this.queuedAt : null,
+        qm: this.queued ? this.queueMode : null,
         ch: BB.net.canHost ? 1 : 0,
         tr: this.trophies,
       }, extra || {}));
     }
 
-    // Join / leave the Normal queue.
-    joinQueue(at) {
-      if (this.queued || this.pending) return;
-      this.queued = true; this.queuedAt = at || Date.now();
+    // Join the queue of a mode (or switch to it), and leave it again.
+    joinQueue(mode = 'normal', at) {
+      if (this.pending || !BB.openMode(mode) || (this.queued && this.queueMode === mode)) return;
+      this.queued = true; this.queueMode = mode; this.queuedAt = at || Date.now();
       BB.audio.play('queue');
       this.share();
     }
@@ -4313,38 +4329,38 @@ BB.music = {
       this.updateQueue();
     }
 
-    // Everyone in the queue, sorted the same way on every screen.
-    queueList() {
+    // Everyone in the queue of a mode (or of all modes), sorted the same way on every screen.
+    queueList(mode) {
       return this.room.peers()
-        .filter(p => p.presence && p.presence.st === 'queue' && typeof p.presence.qa === 'number')
+        .filter(p => p.presence && p.presence.st === 'queue' && typeof p.presence.qa === 'number' && (!mode || (p.presence.qm || 'normal') === mode))
         .sort((a, b) => (a.presence.qa - b.presence.qa) || (a.peer < b.peer ? -1 : 1));
     }
 
     updateQueue() {
-      const N = C.PLAYERS_PER_MATCH;
       const away = this.game.current !== this && !!this.game.current;   // I am in a match: count everyone
       const here = this.room.peers().filter(p => p.presence && p.presence.n && (away || p.presence.st !== 'match')).length;
       BB.hud.lobbyCount(here);
       if (this.pending) return;
       if (!this.queued) return;
-      const q = this.queueList();
+      const M = BB.openMode(this.queueMode), N = M.n, title = M.name + ' (' + M.tag + ')';
+      const q = this.queueList(M.id);
       const pos = q.findIndex(p => p.sameTab);
       if (pos < 0) return;
       const group = q.slice(0, N);
-      if (pos >= N) BB.hud.queue('Normal (1v1v1v1) · match full, you are next in line (' + (pos - N + 1) + ')');
-      else BB.hud.queue('Normal (1v1v1v1) · waiting for players ' + Math.min(q.length, N) + '/' + N);
+      if (pos >= N) BB.hud.queue(title + ' · match full, you are next in line (' + (pos - N + 1) + ')');
+      else BB.hud.queue(title + ' · waiting for players ' + Math.min(q.length, N) + '/' + N);
       // Am I the leader of a full group? Then start the match.
       if (group.length === N && pos < N) {
         const leader = group.find(p => p.presence.ch);
-        if (!leader) { BB.hud.queue('Normal · someone who can host must join this queue'); return; }
-        if (leader.sameTab && !this.leading) this.startMatch(group);
+        if (!leader) { BB.hud.queue(title + ' · someone who can host must join this queue'); return; }
+        if (leader.sameTab && !this.leading) this.startMatch(group, M.id);
       }
     }
 
-    startMatch(group) {
+    startMatch(group, mode) {
       this.leading = true;
       const info = {
-        id: BB.util.id(10),
+        id: BB.util.id(10), mode,
         seed: Math.floor(Math.random() * 2147483647),
         host: BB.net.myPeer,
         players: group.map((p, slot) => ({
@@ -4368,12 +4384,13 @@ BB.music = {
     // trusted as they are: anything odd is refused or cleaned up.
     checkMatch(d, sender) {
       if (!d || typeof d.id !== 'string' || !/^[a-z0-9]{4,16}$/.test(d.id) || !Number.isInteger(d.seed)) return null;
-      if (!Array.isArray(d.players) || d.players.length !== C.PLAYERS_PER_MATCH) return null;
+      const mode = BB.openMode(d.mode === undefined ? 'normal' : d.mode);
+      if (!mode || !Array.isArray(d.players) || d.players.length !== mode.n) return null;
       if (!d.players.every((p, i) => p && p.slot === i && typeof p.peer === 'string')) return null;
       if (new Set(d.players.map(p => p.peer)).size !== d.players.length) return null;
       // Only a player of that match may start it, and that player hosts it.
       if (d.host !== sender || !d.players.some(p => p.peer === sender)) return null;
-      return { id: d.id, seed: d.seed, host: d.host, players: d.players.map((p, slot) => ({
+      return { id: d.id, mode: mode.id, seed: d.seed, host: d.host, players: d.players.map((p, slot) => ({
         peer: p.peer, slot,
         name: BB.util.cleanName(p.name) || 'Player' + (slot + 1),
         color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : '#8a86a8',
@@ -4385,6 +4402,7 @@ BB.music = {
     onMatchmake(m) {
       const info = this.checkMatch(m.data, m.peer);
       if (!info || this.pending || !info.players.some(p => p.peer === BB.net.myPeer)) return;
+      if (this.queued && this.queueMode !== info.mode) return;   // I switched to another mode meanwhile
       this.pending = { info, at: performance.now() + C.COUNTDOWN_S * 1000, last: -1 };
       this.queued = false;
       // A timer as well as the frame loop, so a window in the background still teleports.
@@ -4408,7 +4426,7 @@ BB.music = {
     cancelPending(requeue) {
       this.pending = null; this.leading = false; clearInterval(this.mmRepeat);
       BB.hud.banner(null);
-      if (requeue) { this.queued = false; this.joinQueue(this.queuedAt || Date.now()); } else this.share({ mid: null });
+      if (requeue) { this.queued = false; this.joinQueue(this.queueMode, this.queuedAt); } else this.share({ mid: null });
     }
 
     update(dt) {
@@ -4420,8 +4438,8 @@ BB.music = {
       let onPad = null;
       if (P.onGround && P.box.y < 1.4) for (const pad of this.map.pads) if (Math.hypot(P.box.x - pad.x, P.box.z - pad.z) < 1.6) onPad = pad;
       if (onPad && onPad !== this.onPadPrev) {
-        if (onPad.mode.open) { if (!this.queued && !this.pending) this.joinQueue(); }
-        else { BB.hud.toast(onPad.mode.name + ' (' + onPad.mode.tag + ') opens in the Crew Update (1.3). Normal is open now!'); BB.audio.play('deny'); }
+        if (onPad.mode.open) this.joinQueue(onPad.mode.id);
+        else { BB.hud.toast(onPad.mode.name + ' (' + onPad.mode.tag + ') opens in a later update. Duels and Normal are open now!'); BB.audio.play('deny'); }
       }
       this.onPadPrev = onPad;
 
@@ -4437,7 +4455,7 @@ BB.music = {
         const left = Math.ceil((this.pending.at - now) / 1000);
         if (left !== this.pending.last) {
           this.pending.last = left;
-          if (left > 0) { BB.hud.queue(null); BB.hud.banner('Starting in ' + left, 'All ' + C.PLAYERS_PER_MATCH + ' players are in. Get ready!', 0); BB.audio.play('count'); }
+          if (left > 0) { BB.hud.queue(null); BB.hud.banner('Starting in ' + left, (this.pending.info.players.length === 2 ? 'Both' : 'All ' + this.pending.info.players.length) + ' players are in. Get ready!', 0); BB.audio.play('count'); }
           else if (!this.pending.entered) { this.pending.entered = true; BB.hud.banner('Teleporting to your island…', '', 0); BB.audio.play('teleport'); this.game.enterMatch(); }
         }
       }
@@ -4473,7 +4491,7 @@ BB.music = {
       this.pending = null; this.leading = false; this.queued = false;
       this.player.teleport(...this.map.spawn, Math.PI);
       this.share({ mid: null });
-      if (opts && opts.requeue) this.joinQueue();
+      if (opts && opts.requeue) this.joinQueue(opts.requeue);
     }
   };
 })();
@@ -4542,10 +4560,11 @@ BB.music = {
       $('clock').textContent = BB.Sky.clockText();
       const P = lobby.player.box;
       const nearPad = lobby.map.pads.find(p => Math.hypot(P.x - p.x, P.z - p.z) < 5);
+      const waiting = m => { const n = lobby.queueList(m.id).length; return n && ', ' + n + ' waiting now'; };
       // Near a parkour course? Each course has an area around it.
       const near = lobby.map.trophies.find(T => Math.hypot(P.x - T.area[0], P.z - T.area[1]) < T.area[2]);
       this.prompt(lobby.pending ? '' : near ? (lobby.trophyArmed ? near.hint : 'Trophy claimed! Jump down and climb again to win another')
-        : lobby.queued ? '' : nearPad ? (nearPad.mode.open ? 'Step on the glowing pad to join ' + nearPad.mode.name : nearPad.mode.name + ' opens in a later update') : 'Walk to the blue Normal portal to play');
+        : lobby.queued ? '' : nearPad ? (nearPad.mode.open ? 'Step on the glowing pad to join ' + nearPad.mode.name + ' (' + nearPad.mode.n + ' players' + (waiting(nearPad.mode) || '') + ')' : nearPad.mode.name + ' opens in a later update') : 'Red portal: 1v1 Duels · Blue portal: Normal');
     },
 
     // ---- match -----------------------------------------------------------------
@@ -4782,7 +4801,7 @@ BB.music = {
     const row = document.createElement('div'); row.className = 'nameRow';
     input.replaceWith(row); row.append(input, b);
     $('titleNote').textContent = (progress.visits ? 'Welcome back! Parkour trophies: ' + progress.trophies + '. ' : '') +
-      (iu ? 'Online: a match needs 4 players. You can practice alone any time.' : 'Online play works on IU Arena. Here you can practice alone.');
+      (iu ? 'Online: 1v1 needs 2 players, Normal needs 4. You can practice alone any time.' : 'Online play works on IU Arena. Here you can practice alone.');
   }
 
   // ---------------------------------------------------------------------------
@@ -5142,7 +5161,7 @@ BB.music = {
     loadProfile();
     $('name').value = profile.name || '';
     drawChoices();
-    $('titleNote').textContent = window.claude ? 'Everyone who has this page open right now can join you.' : 'Local test mode: open this page in 4 windows on this computer to play a match.';
+    $('titleNote').textContent = window.claude ? 'Everyone who has this page open right now can join you.' : 'Local test mode: open this page in 2 windows on this computer for a 1v1, or 4 for Normal.';
     if (BB.arena) BB.arena.titleScreen();   // IU Arena version only
     // A plain button instead of a web form: some sites that show games inside
     // a frame switch forms off, and then a form button does nothing.

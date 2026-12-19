@@ -111,7 +111,7 @@
     const row = document.createElement('div'); row.className = 'nameRow';
     input.replaceWith(row); row.append(input, b);
     $('titleNote').textContent = (progress.visits ? 'Welcome back! Parkour trophies: ' + progress.trophies + '. ' : '') +
-      (iu ? 'Online: a match needs 4 players. You can practice alone any time.' : 'Online play works on IU Arena. Here you can practice alone.');
+      (iu ? 'Online: 1v1 needs 2 players, Normal needs 4. You can practice alone any time.' : 'Online play works on IU Arena. Here you can practice alone.');
   }
 
   // ---------------------------------------------------------------------------

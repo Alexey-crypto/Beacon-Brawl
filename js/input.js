@@ -4,7 +4,8 @@
 //
 // Desktop: WASD / arrows walk, double-tap W or hold R to sprint, Space jumps, mouse looks (click the game to
 // capture the mouse, Esc to free it), left button mines/attacks, right button
-// places. If the mouse cannot be captured, drag with the right button to look.
+// places. If the mouse cannot be captured, moving it over the game looks around
+// and the left and right arrow keys turn. The view never turns by itself.
 // Mobile: left thumb stick to walk, drag on the right side to look, buttons.
 // =============================================================================
 BB.Input = class {
@@ -60,13 +61,15 @@ BB.Input = class {
       if (k === 'meta') { this.keys = {}; this.sprintTap = false; }
       if (k === 'w' || k === 'arrowup') this.sprintTap = false;   // letting go of W ends a double-tap sprint
     });
-    addEventListener('blur', () => { this.keys = {}; this.mining = false; this.sprintTap = false; });
+    // The game is not in front anymore: let go of everything, so you never walk on by yourself.
+    addEventListener('blur', () => { this.letGo(); endTouch(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { this.letGo(); endTouch(); } });
 
     // Mouse look with "pointer lock" (the cursor disappears and the mouse turns the camera).
     // Some browsers and embedded pages refuse to capture the mouse, and every
     // browser refuses for about a second after you press Esc. Then we use the
-    // FALLBACK: just move the mouse to turn the camera, and hold the cursor
-    // near the left or right edge of the screen to keep turning. Every click
+    // FALLBACK: just move the mouse to turn the camera, and use the left and
+    // right arrow keys to turn further than the screen is wide. Every click
     // tries to capture the mouse again, so it switches back when it can.
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === c;
@@ -75,7 +78,7 @@ BB.Input = class {
     const failed = () => {
       if (!this.lockFailed && !this.lockHintShown && BB.hud) {
         this.lockHintShown = true;
-        BB.hud.toast('Move the mouse to look around. Hold it near the screen edge to keep turning.');
+        BB.hud.toast('Move the mouse to look around. The left and right arrow keys turn you too.');
       }
       this.lockFailed = true; this.lastLockFail = performance.now();
     };
@@ -106,9 +109,18 @@ BB.Input = class {
       }
     });
     addEventListener('mousemove', e => {
+      // The first move after the cursor comes back over the game is one big
+      // jump from where it left. That must not swing the view around.
+      const back = !this.mouse.inside;
       this.mouse.x = e.clientX; this.mouse.y = e.clientY; this.mouse.inside = true;
-      if (this.locked) { this.lookDX += e.movementX; this.lookDY += e.movementY; }
-      else if (this.lockFailed && this.enabled && !rDrag && !this.menuOpen()) { this.lookDX += e.movementX || 0; this.lookDY += e.movementY || 0; }
+      if (this.locked) {
+        // Browsers sometimes report one huge false jump; nobody moves that far in one step.
+        if (Math.abs(e.movementX) < 400 && Math.abs(e.movementY) < 400) { this.lookDX += e.movementX; this.lookDY += e.movementY; }
+      }
+      else if (this.lockFailed && this.enabled && !rDrag && !this.menuOpen()) {
+        if (back || !document.hasFocus()) return;   // only while you are really playing
+        this.lookDX += e.movementX || 0; this.lookDY += e.movementY || 0;
+      }
       else if (rDrag) { const dx = e.clientX - rDrag.x, dy = e.clientY - rDrag.y; rDrag.moved += Math.abs(dx) + Math.abs(dy); rDrag.x = e.clientX; rDrag.y = e.clientY; this.lookDX += dx * 1.4; this.lookDY += dy * 1.4; }
     });
     document.addEventListener('mouseleave', () => { this.mouse.inside = false; });
@@ -135,6 +147,7 @@ BB.Input = class {
       }
       e.preventDefault();
     }, { passive: false });
+    const endTouch = () => { stickId = lookId = null; this.stick.x = this.stick.y = 0; knob.style.transform = ''; stickEl.hidden = true; };
     const end = e => {
       for (const t of e.changedTouches) {
         if (t.identifier === stickId) { stickId = null; this.stick.x = this.stick.y = 0; knob.style.transform = ''; stickEl.hidden = true; }
@@ -157,29 +170,30 @@ BB.Input = class {
 
   // Movement wanted this frame: forward (-1..1) and sideways (-1..1).
   move() {
-    if (!this.enabled) return { f: 0, s: 0 };
-    const k = this.keys;
+    if (!this.active()) return { f: 0, s: 0 };
+    const k = this.keys, turning = this.lockFailed && !this.locked;   // then the side arrows turn you
     let f = ((k.w || k.arrowup) ? 1 : 0) - ((k.s || k.arrowdown) ? 1 : 0);
-    let s = ((k.d || k.arrowright) ? 1 : 0) - ((k.a || k.arrowleft) ? 1 : 0);
+    let s = ((k.d || (k.arrowright && !turning)) ? 1 : 0) - ((k.a || (k.arrowleft && !turning)) ? 1 : 0);
     if (this.stick.x || this.stick.y) { f = -this.stick.y; s = this.stick.x; }
     return { f, s };
   }
-  jumpHeld() { return this.enabled && !!this.keys[' ']; }
+  // Can you move? Not while the shop or the help is open.
+  active() { return this.enabled && !this.menuOpen(); }
+  letGo() { this.keys = {}; this.mining = false; this.sprintTap = false; }
+  jumpHeld() { return this.active() && !!this.keys[' ']; }
   // Sprint: hold R, double-tap W and keep holding it, or tap the Sprint button on a touch screen.
-  sprintHeld() { return this.enabled && (!!this.keys.r || this.sprintTap || this.sprintToggle); }
+  sprintHeld() { return this.active() && (!!this.keys.r || this.sprintTap || this.sprintToggle); }
   // Crouch: hold Shift or C (or tap the Crouch button on a touch screen to switch it on/off).
-  crouchHeld() { return this.enabled && (!!this.keys.shift || !!this.keys.c || this.crouchToggle); }
+  crouchHeld() { return this.active() && (!!this.keys.shift || !!this.keys.c || this.crouchToggle); }
   // Was this one-shot action triggered this frame? (keys come in as 'key:e' etc.)
   took(name) { if (this.pressed.has(name)) { this.pressed.delete(name); return true; } return false; }
   endFrame() {
     this.pressed.clear(); this.lookDX = 0; this.lookDY = 0; this.wheel = 0;
-    // Fallback look: the cursor resting near the left or right edge keeps turning you.
     const now = performance.now(), dt = Math.min(0.1, (now - this.lastEnd) / 1000); this.lastEnd = now;
-    if (this.lockFailed && !this.locked && this.enabled && this.mouse.inside && !this.touch && !this.menuOpen()) {
-      const edge = Math.max(40, innerWidth * 0.06), x = this.mouse.x;
-      if (x < edge) this.lookDX = -380 * dt * (1 - x / edge);
-      else if (x > innerWidth - edge) this.lookDX = 380 * dt * (1 - (innerWidth - x) / edge);
-    }
+    // The window lost the keyboard without telling us: let go of everything.
+    if (!this.touch && !document.hasFocus()) this.letGo();
+    // Mouse not captured: the left and right arrow keys turn you, only while you hold them.
+    if (this.lockFailed && !this.locked && this.active()) this.lookDX = ((this.keys.arrowright ? 1 : 0) - (this.keys.arrowleft ? 1 : 0)) * 600 * dt;
   }
   // While the help or shop is open, moving the mouse must not turn the camera.
   menuOpen() { return document.body.classList.contains('menu'); }

@@ -128,8 +128,8 @@ BB.LocalPlayer = class {
     } else if (this.onGround) {
       push(len > 0 ? C.GROUND_ACCEL : C.GROUND_FRICTION);
     } else {
-      // In the air you keep your speed (momentum) and can only steer a little.
-      if (len > 0) push(C.AIR_ACCEL);
+      // In the air you can only steer a little. Let go and you stop moving forward.
+      push(len > 0 ? C.AIR_ACCEL : C.AIR_STOP);
       const k = Math.max(0, 1 - C.AIR_DRAG * dt); this.vel.x *= k; this.vel.z *= k;
     }
 
@@ -236,8 +236,8 @@ BB.LocalPlayer = class {
   //     between your head and the camera; we stop just before the nearest one,
   //  3. a last check makes sure the space around the lens itself is empty.
   // If a wall behind you would push the camera into your head, the camera
-  // rises up over you (like a crane), or swings a little to the side, and
-  // keeps looking at you.
+  // rises up over you (like a crane). It never swings around you: only your
+  // mouse turns the view.
   updateCamera() {
     const b = this.box, W = this.world;
     const head = new THREE.Vector3(b.x, b.y + b.h - 0.2 - this.landDip, b.z);
@@ -288,36 +288,28 @@ BB.LocalPlayer = class {
       while (dist > 0 && inBlock(spot.copy(start).addScaledVector(dir, dist))) dist = Math.max(0, dist - 0.1);
       return dist;
     };
-    // The camera direction turned sideways by "turn" (in radians).
-    const turned = (turn) => new THREE.Vector3(Math.sin(this.camYaw + turn) * cp, dir.y, Math.cos(this.camYaw + turn) * cp);
-    // Try the normal spot first, then higher above your head, then swung a
-    // little to each side, until the camera fits at least MIN blocks away.
+    // Try the normal spot first, then higher above your head, until the
+    // camera fits at least MIN blocks away.
     const MIN = Math.min(2.2, this.camDist);
-    let lift = 0, turn = 0, dist = -1;
+    let lift = 0, dist = -1;
     const roof = W.raycast(base.x, base.y, base.z, 0, 1, 0, 4.5);
     const maxLift = roof ? Math.max(0, roof.dist - 0.5) : 4;
-    search:
-    for (const t of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3, 3.1]) {
-      const d0 = turned(t);
-      for (let l = 0; l <= maxLift + 0.001; l += 0.5) {
-        const d = freeDist(base.clone().setY(base.y + l), d0);
-        if (d > dist + 0.05) { dist = d; lift = l; turn = t; }
-        if (d >= MIN) break search;
-      }
+    for (let l = 0; l <= maxLift + 0.001 && dist < MIN; l += 0.5) {
+      const d = freeDist(base.clone().setY(base.y + l), dir);
+      if (d > dist + 0.05) { dist = d; lift = l; }
     }
     // Move smoothly between spots, but jump at once if the smooth spot is blocked.
     const ease = (now, want, k) => now === undefined ? want : now + (want - now) * k;
     this.camLift = ease(this.camLift, lift, 0.15);
-    this.camTurn = ease(this.camTurn, turn, 0.15);
     this.camNow = this.camNow === undefined || dist < this.camNow ? dist : ease(this.camNow, dist, 0.15);
     const start = base.clone().setY(base.y + this.camLift);
-    let camDir = turned(this.camTurn);
-    if (inBlock(spot.copy(start).addScaledVector(camDir, this.camNow))) {
-      this.camLift = lift; this.camTurn = turn; this.camNow = dist;
-      start.setY(base.y + lift); camDir = turned(turn);
+    if (inBlock(spot.copy(start).addScaledVector(dir, this.camNow))) {
+      this.camLift = lift; this.camNow = dist;
+      start.setY(base.y + lift);
     }
-    this.camClose = false;   // your own character is shown
-    this.camera.position.copy(start).addScaledVector(camDir, this.camNow);
+    // Your own character is shown, unless there is no room and it would fill the screen.
+    this.camClose = this.camNow < 0.9 && this.camLift < 0.9;
+    this.camera.position.copy(start).addScaledVector(dir, this.camNow);
     // Always look at the same aim point, so the crosshair stays steady
     // even when the camera rises over you.
     this.camera.lookAt(base.x - dir.x * 10, base.y - dir.y * 10, base.z - dir.z * 10);

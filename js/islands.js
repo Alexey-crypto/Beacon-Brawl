@@ -1,12 +1,12 @@
 // =============================================================================
-// islands.js — builds the MATCH MAP: 4 equal player islands around 1 middle
-// island (the Lumite Crater), all at the same height. The player islands are
-// "Crystal camps".
+// islands.js — builds the MATCH MAP: equal player islands (4 in Normal, 2 facing
+// each other in Duels) around 1 middle island (the Lumite Crater), all at the same
+// height. The player islands are "Crystal camps".
 //
 // How fairness is guaranteed: we generate ONE player island from the match's
-// seed, then place a copy of it, turned to face the middle, on each of the
-// 4 sides. Every player island therefore has exactly the same size, height,
-// terrain and resources. A new seed each match gives new islands every match.
+// seed, then place a copy of it, turned to face the middle, on each
+// side that has a player. Every player island therefore has exactly the same
+// size, height, terrain and resources. A new seed each match gives new islands every match.
 // (Open decision in the design doc: "unique islands with equal resources, or
 // mirror copies". This build uses turned copies; easy to change later.)
 // =============================================================================
@@ -335,15 +335,17 @@
   const turn = (x, z, k) => k === 0 ? [x, z] : k === 1 ? [-z, x] : k === 2 ? [-x, -z] : [z, -x];
 
   // ---------------------------------------------------------------------------
-  // Build the whole Normal-mode map into `world` from one seed.
+  // Build the whole map of a mode into `world` from one seed.
   // ---------------------------------------------------------------------------
-  BB.buildMatchMap = function (world, seed) {
+  BB.buildMatchMap = function (world, seed, mode) {
     const C = BB.CONFIG;
     const tpl = playerIsland(seed);
     const Rm = Math.floor(C.MIDDLE_ISLAND_WIDTH / 2);
     const D = tpl.R + Rm + C.ISLAND_GAP;
-    // slot 0 north, 1 east, 2 south, 3 west. k = turns so that "front" faces the middle.
-    const SLOTS = [{ cx: 0, cz: -D, k: 2 }, { cx: D, cz: 0, k: 3 }, { cx: 0, cz: D, k: 0 }, { cx: -D, cz: 0, k: 1 }];
+    // k = turns so that "front" faces the middle.
+    const north = { cx: 0, cz: -D, k: 2 }, east = { cx: D, cz: 0, k: 3 }, south = { cx: 0, cz: D, k: 0 }, west = { cx: -D, cz: 0, k: 1 };
+    // Duels: two islands, one on each side of the middle. Otherwise one on every side.
+    const SLOTS = mode === 'duels' ? [north, south] : [north, east, south, west];
     const islands = SLOTS.map((s, slot) => {
       const at = (lx, lz) => { const [x, z] = turn(lx, lz, s.k); return [s.cx + x, s.cz + z]; };
       for (const [key, id] of tpl.cells) {

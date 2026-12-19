@@ -349,6 +349,30 @@ const suites = {
     check(!errors.length, 'no errors ' + [...new Set(errors)].slice(0, 5).join(' | '));
   },
 
+  // The view turns only with your mouse or keys, and you move only while you press a key.
+  async still(b) {
+    const { p, errors } = await solo(b), ev = (fn, a) => p.evaluate(fn, a);
+    const now = () => ev(() => { const P = BB.game.current.player, c = BB.game.camera, d = new THREE.Vector3(); c.getWorldDirection(d); return { yaw: P.camYaw, dir: Math.atan2(d.x, d.z), x: P.box.x, z: P.box.z }; });
+    const same = (a, b) => Math.abs(a.yaw - b.yaw) < 1e-6 && Math.abs(a.dir - b.dir) < 0.002 && Math.hypot(a.x - b.x, a.z - b.z) < 1e-6;
+    await ev(() => { const i = BB.game.input; i.lockFailed = true; i.lastLockFail = performance.now() + 1e9; }); await sleep(500);
+    for (const x of [450, 4, 896]) { await p.mouse.move(x, 300); await sleep(250); const a = await now(); await sleep(900); check(same(a, await now()), 'nothing turns or moves by itself with the mouse resting at x = ' + x); }
+    const look = (dx, focus) => ev(([dx, focus]) => { const P = BB.game.current.player, y = P.camYaw, real = document.hasFocus; document.hasFocus = () => focus; dispatchEvent(new MouseEvent('mousemove', { clientX: 400, clientY: 300, movementX: dx })); const got = BB.game.input.lookDX; document.hasFocus = real; BB.game.input.lookDX = 0; return got; }, [dx, focus]);
+    check(await look(40, true) === 40 && await look(40, false) === 0, 'the mouse turns the view, but not while you are in another window');
+    await ev(() => document.dispatchEvent(new MouseEvent('mouseleave'))); check(await look(700, true) === 0 && await look(30, true) === 30, 'no sudden swing when the cursor comes back over the game');
+    const y0 = (await now()).yaw; await p.keyboard.down('ArrowRight'); await sleep(400); await p.keyboard.up('ArrowRight'); await sleep(80); const y1 = await now(); await sleep(400);
+    check(y1.yaw < y0 - .3 && same(y1, await now()), 'the arrow key turns while you hold it, and stops when you let go');
+    const slide = async (keys, air) => { await ev(() => { const L = BB.game.lobby; L.player.teleport(0.5, 1, 8.5, Math.PI); L.player.camYaw = 0; L.player.box.z = 18; }); for (const k of keys) await p.keyboard.down(k); await sleep(550); if (air) { await p.keyboard.press(' '); await sleep(90); } const a = await ev(() => { const i = BB.game.input, P = BB.game.current.player; i.letGo(); const v = Math.hypot(P.vel.x, P.vel.z); return { x: P.box.x, z: P.box.z, v }; }); for (const k of keys) await p.keyboard.up(k); await sleep(700); const c = await now(); return [a.v, Math.hypot(c.x - a.x, c.z - a.z)]; };
+    const walk = await slide(['w']), run = await slide(['r', 'w']), air = await slide(['r', 'w'], true);
+    check(walk[0] > 3 && run[0] > 5 && walk[1] < .2 && run[1] < .25 && air[1] < .5, 'let go and you stop: ' + [walk, run, air].map(v => v[1].toFixed(2)).join(', ') + ' blocks (walking, sprinting, jumping)');
+    await p.keyboard.down('w'); await ev(() => BB.hud.help(true)); await sleep(250); const h = await now(); await sleep(400); check(same(h, await now()), 'you do not walk on while the help is open'); await ev(() => BB.hud.help(false));
+    await ev(() => dispatchEvent(new Event('blur'))); await sleep(200); const f = await now(); await sleep(400); check(same(f, await now()), 'you stop when the window loses the keyboard'); await p.keyboard.up('w');
+    // In a match, third person: at 400 random spots the camera looks exactly where you aim, and is never inside a block.
+    await enterSolo(p); const cam = await ev(() => { const m = BB.game.match, P = m.player, W = m.world, c = BB.game.camera, d = new THREE.Vector3(), i = m.myIsland(); P.firstPerson = false; P.frozen = true; let worst = 0, inside = 0, n = 0, tight = 0; for (let k = 0; k < 6000 && n < 400; k++) { const x = i.cx + (Math.random() - .5) * 26, z = i.cz + (Math.random() - .5) * 26, y = Math.floor(Math.random() * 4) - 1; if (W.boxBlocked(x, y, z, .3, 1.75) || !W.boxBlocked(x, y - .2, z, .3, .2)) continue; n++; P.teleport(x, y, z); P.camYaw = Math.random() * 6.28; P.camPitch = Math.random() * 1.2 - .4; P.camNow = P.camLift = undefined; P.updateCamera(); c.getWorldDirection(d); let a = Math.atan2(d.x, d.z) - Math.atan2(-Math.sin(P.camYaw), -Math.cos(P.camYaw)); a = Math.abs(Math.atan2(Math.sin(a), Math.cos(a))); worst = Math.max(worst, a); const id = W.get(Math.floor(c.position.x), Math.floor(c.position.y), Math.floor(c.position.z)); if (id && BB.BLOCKS[id].see) inside++; if (P.camClose) tight++; } return { worst, inside, n, tight }; });
+    check(cam.n === 400 && cam.worst < .01 && !cam.inside, 'the camera never swings around you near walls ' + JSON.stringify(cam));
+    await ev(() => { const m = BB.game.match; m.player.camPitch = .35; m.apply(['win', 0]); m.returnAt = 0; }); await sleep(400); const w = await now(); await sleep(900); check(same(w, await now()), 'the view after a match stands still');
+    check(!errors.length, 'no errors ' + [...new Set(errors)].slice(0, 5).join(' | '));
+  },
+
   // Players leave at bad moments (normal version, 5 windows).
   async leavers(b) {
     const ctx = await b.newContext({ viewport: { width: 700, height: 500 } }), errors = [], pages = [];
@@ -374,6 +398,61 @@ const suites = {
     await sleep(300); await three[0].evaluate(l => BB.game.match.request('mine', ...l), log);
     check(await until(async () => (await all(three, l => BB.game.match.world.get(...l) === 0, log)).every(Boolean), 5000), 'and all three still see the same world');
     check(!errors.length, 'no errors ' + [...new Set(errors)].slice(0, 5).join(' | '));
+  },
+
+  // 1v1 from the pad to the win, in the normal version. A third player waits for another mode.
+  async duel(b) {
+    const ctx = await b.newContext({ viewport: { width: 900, height: 600 } }), errors = [], pages = [];
+    for (let i = 0; i < 3; i++) {
+      const p = await ctx.newPage(); pages.push(p); p.on('pageerror', e => errors.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/pointer lock|favicon|404/i.test(m.text())) errors.push(m.text()); });
+      await p.goto(process.env.SITE + 'index.html'); await p.fill('#name', 'Player_' + i); await p.click('#go'); await p.waitForFunction(() => window.BB && BB.game); await p.evaluate(() => BB.hud.help(false));
+    }
+    const [a, c, other] = pages, two = [a, c], both = (fn, x) => Promise.all(two.map(p => p.evaluate(fn, x)));
+    const pad = (p, id) => p.evaluate(id => { const L = BB.game.lobby, d = L.map.pads.find(d => d.mode.id === id); L.player.teleport(d.x, 1, d.z, 0); }, id);
+    await pad(a, 'trios'); await sleep(400); check(await a.evaluate(() => !BB.game.lobby.queued), 'a closed portal does not queue you');
+    await pad(other, 'normal'); await pad(a, 'normal'); await sleep(400); await pad(a, 'duels'); await sleep(600);
+    check(/Duels \(1v1\).*1\/2/.test(await a.locator('#queueText').textContent()), 'the red pad joins the Duels queue, also when you were in another one: ' + await a.locator('#queueText').textContent());
+    check(await other.evaluate(() => BB.game.lobby.queueList('normal').length === 1 && BB.game.lobby.queueList('duels').length === 1), 'every mode has its own queue');
+    await pad(c, 'duels'); await until(async () => (await both(() => !!BB.game.lobby.pending)).every(Boolean), 5000); await sleep(300); await shot(a, 'duel-countdown');
+    check(/Both players are in/.test(await a.locator('#bannerSub').textContent()), 'two players are enough: the countdown starts');
+    check(await until(async () => (await both(() => !!(BB.game.match && BB.game.match.started && BB.game.match.players.every(p => p.alive)))).every(Boolean), 30000), 'the duel starts for both');
+    check(await other.evaluate(() => BB.game.lobby.queued && !BB.game.lobby.pending && !BB.game.match), 'the player waiting for Normal stays in the lobby');
+    const maps = await both(() => { const m = BB.game.match, w = []; m.world.forEach((x, y, z, id) => w.push([x, y, z, id].join())); let h = 0; for (const ch of w.sort().join(';')) h = (h * 31 + ch.charCodeAt(0)) | 0; const i = m.map.islands; return { h, n: i.length, sum: [i[0].cx + i[1].cx, i[0].cz + i[1].cz], fair: BB.fairnessCheck(m.world, m.map).ok, mid: m.world.get(0, 0, 0) === BB.B.LUM, cards: document.querySelectorAll('.bcn').length, side: !m.world.get(m.map.D, 0, 0) && !m.world.get(-m.map.D, 0, 0), face: Math.sign(-Math.cos(m.player.camYaw)) === Math.sign(-m.player.box.z), level: BB.music.level }; });
+    check(maps[0].h === maps[1].h && maps.every(m => m.n === 2 && m.sum.join() === '0,0' && m.fair && m.mid && m.side), 'two equal islands face each other with the middle island between them, the same for both');
+    check(maps.every(m => m.cards === 2 && m.face), 'two player cards, and both look toward the middle'); await sleep(2600); await shot(a, 'duel-start');
+    // Fight: knockback and damage, then the Beacon, then the last knockout.
+    const hostI = (await both(() => !!BB.game.host)).indexOf(true), host = two[hostI], foe = c;
+    const s0 = await a.evaluate(() => BB.game.match.mySlot), s1 = 1 - s0;
+    await a.evaluate(() => { const P = BB.game.match.player; P.teleport(6.5, 1, 1.5, 0); }); await foe.evaluate(() => BB.game.match.player.teleport(8.5, 1, 1.5, 0)); await sleep(300);
+    await a.evaluate(s => BB.game.match.request('hitp', s), s1);
+    check(await until(() => foe.evaluate(() => BB.game.match.players[BB.game.match.mySlot].hp === 18), 3000), 'a hit takes health from the other player');
+    await foe.evaluate(() => { BB.game.match.player.box.y = -60; });
+    check(await until(() => foe.evaluate(() => !BB.game.match.players[BB.game.match.mySlot].alive), 4000) && await until(() => foe.evaluate(() => BB.game.match.players[BB.game.match.mySlot].alive), 8000) && !(await a.evaluate(() => BB.game.match.over)), 'while your Beacon is lit you come back');
+    await host.evaluate(s => { BB.game.host.beacons[s].hp = 1; }, s1);
+    await a.evaluate(s => { const m = BB.game.match, i = m.map.islands[s].beacon, P = m.player; P.frozen = true; P.teleport(i[0] + .5, 2, i[2] + 2.2, Math.PI); P.yaw = Math.PI; m.request('mine', ...i); }, s1);
+    check(await until(async () => (await both(s => BB.game.match.beacons[s].broken, s1)).every(Boolean), 4000), 'the Beacon breaks on both screens'); await sleep(100);
+    await a.evaluate(() => { const m = BB.game.match; m.player.teleport(...m.myIsland().spawn, 0); m.player.frozen = false; }); await foe.evaluate(() => { BB.game.match.player.box.y = -60; });
+    check(await until(async () => (await both(() => BB.game.match && BB.game.match.over)).every(Boolean), 5000) && await a.locator('#bannerTitle').textContent() === 'You win!' && /^Player_\d wins!$/.test(await foe.locator('#bannerTitle').textContent()), 'the next knockout ends the duel: one wins, the other loses');
+    await shot(a, 'duel-win');
+    check(await until(async () => (await both(() => !BB.game.match && document.body.dataset.scene === 'lobby')).every(Boolean), 16000), 'both are back in the lobby');
+    check(!errors.length, 'no errors ' + [...new Set(errors)].slice(0, 5).join(' | '));
+  },
+
+  // 1v1 through the simulated Arena, where the host leaves in the middle.
+  async duel2(b) {
+    const t = await table(b, ['a', 'c'], { size: { width: 1200, height: 500 } }), { page, g } = t, all = ['a', 'c'];
+    await page.evaluate(() => { S.twice = true; });
+    for (const n of all) await hook(g[n], 'join');
+    for (const n of all) await g[n].evaluate(() => { BB.hud.help(false); BB.game.lobby.joinQueue('duels'); });
+    const on = () => until(async () => (await Promise.all(all.map(n => g[n].evaluate(() => !!(BB.game.match && BB.game.match.started && BB.game.match.map.islands.length === 2 && BB.game.match.players.every(p => p.alive)))))).every(Boolean), 30000);
+    check(await on(), 'a duel starts on Arena with 2 players');
+    const host = await g.a.evaluate(() => !!BB.game.host) ? 'a' : 'c', rest = all.find(n => n !== host);
+    const log = await toTree(g[rest]); await sleep(300); await g[rest].evaluate(l => BB.game.match.request('mine', ...l), log);
+    check(await until(async () => (await Promise.all(all.map(n => g[n].evaluate(l => BB.game.match.world.get(...l) === 0, log)))).every(Boolean)), 'both see the same block break');
+    await page.evaluate(h => { S.blocked = h; S.drop(h); }, host);
+    check(await until(async () => (await g[rest].locator('#bannerTitle').textContent()) === 'You win!', 20000), 'the other player leaves: you win, you are not stuck');
+    check(await until(async () => (await hook(g[rest], 'state')).startsWith('lobby'), 16000), 'and you go back to the lobby');
+    await finish(t);
   },
 };
 

@@ -63,13 +63,13 @@
   }
 
   BB.Match = class {
-    // info = { id, seed, players: [{ peer, name, color, body, slot }], host }
+    // info = { id, mode, seed, players: [{ peer, name, color, body, slot }], host }
     constructor(game, info, room) {
       this.game = game; this.info = info; this.room = room;
       this.scene = new THREE.Scene();
       this.sky = new BB.Sky(this.scene, { extent: 46, fogNear: 160, fogFar: 420 });
       this.world = new BB.World();
-      this.map = BB.buildMatchMap(this.world, info.seed);
+      this.map = BB.buildMatchMap(this.world, info.seed, info.mode);
       this.view = new BB.WorldView(this.world, this.scene);
       this.me = info.players.find(p => p.peer === BB.net.myPeer);
       this.mySlot = this.me ? this.me.slot : -1;
@@ -289,7 +289,7 @@
         }
         case 'start':
           this.started = true;
-          BB.hud.banner('Go!', this.info.practice ? 'Practice alone: mine, build, shop and cross to the other islands.' : 'Break the other Beacons. Last one standing wins.', this.info.practice ? 3500 : 2200);
+          BB.hud.banner('Go!', this.info.practice ? 'Practice alone: mine, build, shop and cross to the other islands.' : this.info.mode === 'duels' ? 'Break the other Beacon, then knock the other player out.' : 'Break the other Beacons. Last one standing wins.', this.info.practice ? 3500 : 2200);
           BB.audio.play('go');
           break;
         case 'win': {
@@ -538,10 +538,11 @@
         if (p.av.userData.hurt > 0) { const h = p.av.userData.hurt = Math.max(0, p.av.userData.hurt - dt); p.av.userData.body.position.y = Math.sin(h * 40) * 0.05; }
       }
 
-      // Camera: behind you while alive; slowly circling the map while out.
+      // Camera: behind you while alive; a still view over the map while out
+      // (it turns only when you move the mouse).
       const out = this.mySlot < 0 || this.players[this.mySlot].out;
       if (out || this.over) {
-        const t = now / 1000 * 0.06 + P.camYaw * 0.3;
+        const t = P.camYaw;
         const r = this.map.D + 30;
         this.game.camera.position.set(Math.sin(t) * r, 45, Math.cos(t) * r);
         this.game.camera.lookAt(0, -4, 0);
@@ -559,11 +560,13 @@
       BB.audio.ambient(dt, this.world, this.sky.night);
       if (alive && this.started && this.players[this.mySlot].hp <= 6 && now > (this.nextBeat || 0)) { this.nextBeat = now + 1100; BB.audio.play('heartbeat'); }
       const standing = this.players.filter(p => !p.out).length;
-      BB.music.setLevel(!this.started || this.over ? 0 : standing <= 2 && !this.info.practice ? 2 : 1);
+      // In a duel there are always two, so there it starts when a Beacon breaks.
+      const finale = standing <= 2 && !this.info.practice && (this.players.length > 2 || this.beacons.some(b => b.broken));
+      BB.music.setLevel(!this.started || this.over ? 0 : finale ? 2 : 1);
       this.view.update();
       BB.hud.tick(this, now);
 
-      if (this.returnAt && now > this.returnAt) { this.returnAt = 0; this.game.backToLobby({ requeue: this.requeue }); }
+      if (this.returnAt && now > this.returnAt) { this.returnAt = 0; this.game.backToLobby({ requeue: this.requeue && (this.info.mode || 'normal') }); }
       inp.endFrame();
     }
 
