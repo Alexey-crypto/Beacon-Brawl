@@ -323,6 +323,17 @@ async function practice(b, touch) {
     const c = await page.context().newCDPSession(page), at = (type, x, y) => c.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
     await at('touchStart', 80, 600); await at('touchMove', 80, 560); await sleep(500); await at('touchEnd'); check(s0 !== await hook(f, 'state'), 'the thumb stick walks');
   }
+  // Jumping: count the jump sounds while the key (or button) is held or tapped.
+  await f.evaluate(() => { window.heard = []; const A = BB.audio, play = A.play; A.play = function (n, ...r) { heard.push(n); return play.call(this, n, ...r); }; });
+  const jumpBtn = touch ? await f.locator('[data-act=jump]').boundingBox() : null, cdp = touch ? await page.context().newCDPSession(page) : null;
+  const hold = async ms => {
+    if (touch) await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: jumpBtn.x + 20, y: jumpBtn.y + 20 }] }); else await page.keyboard.down(' ');
+    await sleep(ms);
+    if (touch) await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); else await page.keyboard.up(' ');
+  };
+  const jumps = async (ms, sound = 'jump') => { await f.evaluate(() => { heard.length = 0; }); await hold(ms); await sleep(1000); return f.evaluate(s => heard.filter(n => n === s).length, sound); };
+  const tapped = await jumps(60), held = await jumps(2600);
+  check(tapped === 1 && held >= 3, 'one tap jumps once, holding keeps jumping (' + held + ' jumps in 2.6 s), letting go stops it');
   await press('#practiceBtn');
   check(await until(async () => /^practice at/.test(await hook(f, 'state'))), 'practice starts');
   await until(() => f.evaluate(() => BB.game.match.started && document.getElementById('banner').hidden)); await sleep(400); await shot(page, 'practice-' + kind);
@@ -333,6 +344,16 @@ async function practice(b, touch) {
     else { const s = await page.viewportSize(); await page.mouse.move(s.width / 2, s.height / 2); await f.evaluate(() => { BB.game.match.player.camPitch = 0; }); await toTree(f); await page.mouse.down(); if (!i) { await sleep(350); await shot(page, 'mining'); } await until(async () => await wood(f) >= want, 8000); await page.mouse.up(); }
   }
   check(await wood(f) >= 4, 'holding ' + (touch ? 'Hit' : 'the mouse button') + ' breaks logs: ' + await wood(f) + ' wood');
+  // Ore powers still work with a held jump (the ore is only given on this screen).
+  const give = (id, slot) => f.evaluate(([id, slot]) => { const m = BB.game.match; m.myInv()[id] = 1; m.slot = slot; const i = m.map.islands[0]; m.player.teleport(i.spawn[0], i.spawn[1], i.spawn[2], 0); }, [id, slot]);
+  await give('ag', 5); await sleep(500);
+  const wasted = await jumps(1500, 'power');
+  await f.evaluate(() => { heard.length = 0; }); await hold(60); await sleep(120); await hold(60); await sleep(900);
+  check(wasted === 0 && await f.evaluate(() => heard.filter(n => n === 'power').length === 1), 'silver: holding never uses the double jump, a second press does');
+  await give('cr', 7); await sleep(500);
+  const g1 = await jumps(3200, 'glide'), g2 = await f.evaluate(() => heard.filter(n => n === 'jump').length);
+  check(g1 >= 1 && g2 >= 2, 'crystal: holding glides down, then jumps again');
+  await f.evaluate(() => { const m = BB.game.match; m.myInv().ag = m.myInv().cr = 0; m.slot = 0; });
   check(await toShop(f), 'at the shop'); await sleep(300);
   if (touch) await press('[data-act=shop]'); else await page.keyboard.press('e');
   await f.locator('.item[data-id=cube]').waitFor(); await shot(page, 'shop-' + kind);

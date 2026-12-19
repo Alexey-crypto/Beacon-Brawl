@@ -2422,7 +2422,10 @@ BB.LocalPlayer = class {
     }
 
     // ---- jumping (Silver = double jump) ----
-    const jump = !this.frozen && (input.took('key: ') || input.took('jump'));
+    // Holding jump makes you jump again each time you land. The double jump in
+    // the air still needs a new press, so holding never uses it up.
+    const pressed = input.took('key: ') || input.took('jump');
+    const jump = !this.frozen && (pressed || (this.onGround && !this.inWater && input.jumpHeld()));
     if (jump && !this.swimming) {
       if (this.onGround) { this.vel.y = this.jumpV; this.onGround = false; this.extraJumps = (held === 'ag' && has('ag')) ? 1 : 0; this.glideLeft = C.POWERS.crystalGlideS; A.play('jump'); }
       else if (this.extraJumps > 0 && held === 'ag' && has('ag')) { this.vel.y = this.jumpV; this.extraJumps--; A.play('power'); }

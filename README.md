@@ -73,7 +73,7 @@ The tests use a simulated Arena room, not the real one.
 | --- | --- | --- |
 | Walk | W A S D or arrows | Left thumb stick |
 | Look | Click the game to capture the mouse, then move it (Esc frees it). If capture is blocked, drag with the right button | Drag on the right side |
-| Jump (~1.25 blocks) | Space | Jump |
+| Jump (~1.25 blocks; hold to keep jumping) | Space | Jump |
 | Sprint (40% faster, forward only) | Double-tap W and keep holding, or hold R | Sprint (tap to switch on/off) |
 | Crouch (slower, won't walk off edges) | Hold Shift or C | Crouch (tap to switch on/off) |
 | Swim up / dive | Hold Space / hold Shift in water | Jump / Crouch |
