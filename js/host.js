@@ -20,6 +20,7 @@
 //  ['ko', slot, bySlot, out, cause]    a player was knocked out (out=1: eliminated)
 //  ['spawn', slot]                     a player (re)spawned at home
 //  ['bcn', slot, hp, shield, broken, bySlot]   a Beacon changed
+//  ['st', slot, alive, out]            who is in the game (sent after a change of host)
 //  ['start'] / ['win', slot] / ['cancel', reason] / ['host', peer]
 // =============================================================================
 (function () {
@@ -47,7 +48,7 @@
         peer: p.peer, name: p.name, slot: p.slot,
         hp: C.MAX_HP, armor: 0, inv: emptyInv(), alive: false, out: false, respawnAt: 0,
         lastHitBy: -1, lastHitAt: 0, lastDamageAt: 0, lastRegen: 0, nextHit: 0, nextMine: 0,
-        pos: null, held: 'hand', present: false, goneSince: 0, lastReq: 0,
+        pos: null, held: 'hand', present: false, ready: false, goneSince: 0, lastReq: 0,
       }));
       this.beacons = this.map.islands.map(() => ({ hp: C.BEACON_HP, shield: 0, shieldUntil: 0, broken: false }));
       this.seq = 1; this.logStart = 1; this.log = []; this.out = []; this.lastFlush = 0;
@@ -58,16 +59,19 @@
       this.startAt = Date.now() + (info.practice ? 0 : C.COUNTDOWN_S * 1000);   // practice starts right away
       this.gen = from ? (from.hostGen || 0) + 1 : 0;   // how many times this match has changed host
 
-      if (from) this.takeOver(from);
+      if (from) this.takeOver(from, fresh);
       this.unsub = room.onPeers(ch => this.onPeers(ch.peers));
       this.timer = setInterval(() => this.tick(), C.NET.HOST_TICK_MS);
       console.log('[host] match', info.id, 'fairness check:', this.fair.ok ? 'PASSED' : 'FAILED', this.fair.counts[0]);
     }
 
     // Continue a match whose host left, from what this player's screen knows.
-    takeOver(mc) {
+    takeOver(mc, fresh) {
       const now = Date.now();
-      this.seq = this.logStart = mc.nextSeq;
+      // Some players may already have heard a little more from the old host than
+      // I did. Number my events well past that, so nobody skips them as "old".
+      const heard = this.room.peers().map(q => q.presence && q.presence.ack).filter(n => Number.isInteger(n) && n < mc.nextSeq + 5000);
+      this.seq = this.logStart = Math.max(mc.nextSeq, ...heard) + 1000;
       this.started = true; this.over = mc.over;
       for (const p of this.players) {
         const s = mc.players[p.slot];
@@ -90,6 +94,12 @@
         if (p && Array.isArray(rq)) for (const r of rq) p.lastReq = Math.max(p.lastReq, r[0]);
       }
       this.push(['host', BB.net.myPeer]);
+      // Tell everyone how things stand now, in case somebody missed the last
+      // messages of the old host: players, Beacons and every changed block.
+      for (const p of this.players) { this.push(['st', p.slot, p.alive ? 1 : 0, p.out ? 1 : 0]); this.push(['hp', p.slot, p.hp]); this.pushInv(p); }
+      this.beacons.forEach((b, slot) => this.push(['bcn', slot, b.hp, b.shield, b.broken ? 1 : 0, -1]));
+      fresh.forEach((x, y, z, id) => { const now = this.world.get(x, y, z); if (now !== id) this.push(['b', x, y, z, now]); });
+      this.world.forEach((x, y, z, id) => { if (!fresh.get(x, y, z)) this.push(['b', x, y, z, id]); });
       this.room.presence({ hs: this.gen });   // tell everyone I run the match now
     }
 
@@ -136,7 +146,8 @@
         if (!p) continue;
         p.present = true;
         const pr = peer.presence || {};
-        if (Array.isArray(pr.p) && pr.p.length >= 3) p.pos = pr.p;
+        if (Array.isArray(pr.p) && pr.p.length >= 3 && pr.p.every(Number.isFinite)) p.pos = pr.p;
+        if (pr.ack > 0) p.ready = true;   // their match screen is open
         if (typeof pr.h === 'string') p.held = pr.h;
         if (Array.isArray(pr.rq)) for (const r of pr.rq) {
           if (!Array.isArray(r) || typeof r[0] !== 'number' || r[0] <= p.lastReq) continue;
@@ -297,7 +308,7 @@
       const cells = [];
       for (let i = 1; i <= C.LIGHT_BRIDGE_LENGTH; i++) {
         const x = fx + sx * i, z = fz + sz * i;
-        if (this.world.get(x, y, z) !== 0) continue;
+        if (this.world.get(x, y, z) !== 0 || this.occupied(x, y, z, 0)) continue;   // never inside a player
         this.world.set(x, y, z, B.LIGHT);
         this.push(['b', x, y, z, B.LIGHT]);
         cells.push([x, y, z]);
@@ -346,7 +357,8 @@
       if (!this.started) {
         if (now < this.startAt) return;
         const missing = this.players.filter(p => !p.present);
-        if (missing.length && now < this.startAt + 6000) return;   // a little grace time
+        // A little grace time, so everyone sees the start.
+        if (this.players.some(p => !p.present || !p.ready) && now < this.startAt + 6000) return;
         if (missing.length) { this.over = true; this.push(['cancel', 'missing']); this.flush(); return; }
         this.started = true;
         this.push(['start']);

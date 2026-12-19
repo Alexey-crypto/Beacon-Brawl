@@ -136,7 +136,7 @@ BB.LocalPlayer = class {
     // ---- jumping (Silver = double jump) ----
     // Holding jump makes you jump again each time you land. The double jump in
     // the air still needs a new press, so holding never uses it up.
-    const pressed = input.took('key: ') || input.took('jump');
+    const pressed = (input.took('key: ') || input.took('jump')) && input.enabled !== false;   // not while the shop is open
     const jump = !this.frozen && (pressed || (this.onGround && !this.inWater && input.jumpHeld()));
     if (jump && !this.swimming) {
       if (this.onGround) { this.vel.y = this.jumpV; this.onGround = false; this.extraJumps = (held === 'ag' && has('ag')) ? 1 : 0; this.glideLeft = C.POWERS.crystalGlideS; A.play('jump'); }
@@ -244,8 +244,7 @@ BB.LocalPlayer = class {
     const cp = Math.cos(this.camPitch);
     const dir = new THREE.Vector3(Math.sin(this.camYaw) * cp, Math.sin(this.camPitch), Math.cos(this.camYaw) * cp);
     // Sprinting widens the view a little, which makes speed feel faster.
-    if (this.baseFov === undefined) this.baseFov = this.camera.fov;
-    const fov = this.baseFov + (this.sprinting && this.moving ? BB.CONFIG.SPRINT_FOV : 0);
+    const fov = BB.CONFIG.FOV + (this.sprinting && this.moving ? BB.CONFIG.SPRINT_FOV : 0);
     if (Math.abs(this.camera.fov - fov) > 0.05) { this.camera.fov += (fov - this.camera.fov) * 0.12; this.camera.updateProjectionMatrix(); }
     // ---- FIRST PERSON: the camera sits at your eyes and looks where you aim. ----
     if (this.firstPerson) {

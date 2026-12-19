@@ -15,7 +15,7 @@
     g.fillRect((512 - w) / 2, 8, w, sub ? 144 : 80);
     g.textAlign = 'center'; g.fillStyle = color || '#ffffff';
     g.font = 'bold 52px "Red Hat Display", system-ui, sans-serif';
-    g.fillText(text, 256, 66);
+    g.fillText(text, 256, 66, 484);   // long names are squeezed to fit
     if (sub) { g.fillStyle = '#c8c6ee'; g.font = '38px "Red Hat Text", system-ui, sans-serif'; g.fillText(sub, 256, 128); }
     const tex = new THREE.CanvasTexture(c);
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false, fog: false }));
@@ -74,6 +74,11 @@
     if (opts.name) { const lab = BB.makeLabel(opts.name, opts.teamCss || '#ffffff'); lab.position.y = 2.35; root.add(lab); parts.label = lab; }
     root.userData = { parts, body, swing: 0, walk: 0 };
     return root;
+  };
+
+  // Free the graphics memory of a character that is not needed anymore.
+  BB.disposeAvatar = function (av) {
+    av.traverse(o => { if (o.geometry && !o.isSprite) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } });
   };
 
   const HELD = {

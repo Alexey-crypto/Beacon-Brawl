@@ -148,6 +148,11 @@ body[data-scene=lobby] #touchpad .m{visibility:hidden}
   #feed{top:56px;right:8px;width:calc(100vw - 162px)}#feed div{font-size:12px}#net{display:none}
   #touchpad{bottom:196px;right:8px;grid-template-columns:repeat(3,54px);gap:6px}#touchpad button{width:54px;height:54px;font-size:11px}
   #res{font-size:11px;gap:2px 8px}}
+/* Short screens (a phone held sideways): smaller player cards, so all four fit above the health bar */
+@media(max-height:480px){#beacons{width:150px;top:46px;gap:3px}.bcn{padding:2px 7px;font-size:12px;line-height:1.25}.bar{height:4px;margin:2px 0 1px}.bs{font-size:11px}#net{display:none}
+  /* touch buttons: 4 across and 3 down, below the music and help buttons and above the health bar */
+  #touchpad{right:8px;bottom:auto;top:58px;grid-template-columns:repeat(4,58px);gap:6px}#touchpad button{width:58px;height:58px;font-size:11px}
+  body.touch #feed{top:10px;right:266px;width:240px}body.touch #feed div{font-size:12px}body.touch #feed div:nth-child(n+4){display:none}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>

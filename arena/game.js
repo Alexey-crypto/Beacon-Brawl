@@ -68,6 +68,7 @@ BB.CONFIG = {
   CROUCH_HEIGHT: 1.4,
   CROUCH_SPEED: 0.35,          // crouch-walking is this much of your normal speed
   SPRINT_SPEED: 1.4,           // sprinting is this much of your normal speed
+  FOV: 62,                     // how wide the camera sees (degrees)
   SPRINT_FOV: 8,               // the view widens by this many degrees while sprinting
   // Water: you float, sink slowly, and everything is slower and heavier.
   WATER: {
@@ -224,6 +225,17 @@ BB.util = {
   // Safe text for HTML: values from other players are never treated as markup.
   esc(s) {
     return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  },
+
+  // Which key was pressed, as a simple name ('w', '3', ' ', 'shift').
+  // Letters work on every keyboard: on a Russian one, for example, the W key
+  // types another letter, so we go by its place on the keyboard. Number keys
+  // always count as numbers, also while Shift is held.
+  keyName(e) {
+    const k = String(e.key || '').toLowerCase(), code = e.code || '';
+    if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+    if (/^Key[A-Z]$/.test(code) && !/^[a-z]$/.test(k)) return code.slice(3).toLowerCase();
+    return k;
   },
 
   // Seconds as "0:15".
@@ -972,7 +984,9 @@ BB.World = class {
     // A changed block can reveal faces in the neighbouring chunk too.
     markAround(x, y, z) {
       const add = (a, b, c) => this.dirty.add(BB.World.chunkKey(a >> 4, b >> 4, c >> 4));
-      add(x, y, z); add(x + 1, y, z); add(x - 1, y, z); add(x, y + 1, z); add(x, y - 1, z); add(x, y, z + 1); add(x, y, z - 1);
+      add(x, y, z);
+      // The corners count too: the soft corner shadows look at blocks diagonally.
+      for (const a of [-1, 1]) for (const b of [-1, 1]) for (const c of [-1, 1]) add(x + a, y + b, z + c);
     }
 
     // Remember (or forget) a light-giving block at x, y, z.
@@ -1188,6 +1202,7 @@ BB.World = class {
 
     dispose() {
       for (const { solid, clear, water } of this.meshes.values()) for (const m of [solid, clear, water]) if (m) m.geometry.dispose();
+      this.matSolid.dispose(); this.matClear.dispose();
       this.scene.remove(this.group);
       this.world.onChange = null;
     }
@@ -1953,7 +1968,7 @@ BB.Sky = class {
     g.fillRect((512 - w) / 2, 8, w, sub ? 144 : 80);
     g.textAlign = 'center'; g.fillStyle = color || '#ffffff';
     g.font = 'bold 52px "Red Hat Display", system-ui, sans-serif';
-    g.fillText(text, 256, 66);
+    g.fillText(text, 256, 66, 484);   // long names are squeezed to fit
     if (sub) { g.fillStyle = '#c8c6ee'; g.font = '38px "Red Hat Text", system-ui, sans-serif'; g.fillText(sub, 256, 128); }
     const tex = new THREE.CanvasTexture(c);
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false, fog: false }));
@@ -2012,6 +2027,11 @@ BB.Sky = class {
     if (opts.name) { const lab = BB.makeLabel(opts.name, opts.teamCss || '#ffffff'); lab.position.y = 2.35; root.add(lab); parts.label = lab; }
     root.userData = { parts, body, swing: 0, walk: 0 };
     return root;
+  };
+
+  // Free the graphics memory of a character that is not needed anymore.
+  BB.disposeAvatar = function (av) {
+    av.traverse(o => { if (o.geometry && !o.isSprite) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } });
   };
 
   const HELD = {
@@ -2114,6 +2134,7 @@ BB.Input = class {
   constructor(canvas) {
     this.canvas = canvas;
     this.keys = {};
+    this.codes = {};                      // which key name each physical key was pressed as
     this.lookDX = 0; this.lookDY = 0;     // mouse/touch look since last frame
     this.mining = false;                  // left button / Mine button held
     this.pressed = new Set();             // one-shot actions this frame ('place', 'jump', 'power', ...)
@@ -2139,7 +2160,10 @@ BB.Input = class {
     const typing = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'); };
     addEventListener('keydown', e => {
       if (typing()) return;
-      const k = e.key.toLowerCase();
+      const k = BB.util.keyName(e);
+      // Cmd or Ctrl with another key is a browser shortcut, not a game key.
+      if ((e.metaKey || e.ctrlKey) && k !== 'meta' && k !== 'control') return;
+      if (e.code) this.codes[e.code] = k;
       if (!this.keys[k]) {
         this.pressed.add('key:' + k);
         // Double-tap W (or the up arrow) quickly to start sprinting.
@@ -2153,8 +2177,10 @@ BB.Input = class {
       if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'tab'].includes(k)) e.preventDefault();
     });
     addEventListener('keyup', e => {
-      const k = e.key.toLowerCase();
+      const k = this.codes[e.code] || BB.util.keyName(e);
       this.keys[k] = false;
+      // A Mac does not tell us when a key is let go while Cmd is held, so let go of all of them.
+      if (k === 'meta') { this.keys = {}; this.sprintTap = false; }
       if (k === 'w' || k === 'arrowup') this.sprintTap = false;   // letting go of W ends a double-tap sprint
     });
     addEventListener('blur', () => { this.keys = {}; this.mining = false; this.sprintTap = false; });
@@ -2178,6 +2204,10 @@ BB.Input = class {
     };
     document.addEventListener('pointerlockerror', failed);
     let rDrag = null;
+    // A real mouse on a computer that also has a touch screen: back to mouse controls.
+    c.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'mouse' && this.touch && !matchMedia('(pointer: coarse)').matches) { this.touch = false; document.body.classList.remove('touch'); }
+    });
     c.addEventListener('mousedown', e => {
       if (!this.enabled || this.touch) return;
       if (!this.locked && e.button === 0 && performance.now() - this.lastLockFail > 1200) {
@@ -2424,7 +2454,7 @@ BB.LocalPlayer = class {
     // ---- jumping (Silver = double jump) ----
     // Holding jump makes you jump again each time you land. The double jump in
     // the air still needs a new press, so holding never uses it up.
-    const pressed = input.took('key: ') || input.took('jump');
+    const pressed = (input.took('key: ') || input.took('jump')) && input.enabled !== false;   // not while the shop is open
     const jump = !this.frozen && (pressed || (this.onGround && !this.inWater && input.jumpHeld()));
     if (jump && !this.swimming) {
       if (this.onGround) { this.vel.y = this.jumpV; this.onGround = false; this.extraJumps = (held === 'ag' && has('ag')) ? 1 : 0; this.glideLeft = C.POWERS.crystalGlideS; A.play('jump'); }
@@ -2532,8 +2562,7 @@ BB.LocalPlayer = class {
     const cp = Math.cos(this.camPitch);
     const dir = new THREE.Vector3(Math.sin(this.camYaw) * cp, Math.sin(this.camPitch), Math.cos(this.camYaw) * cp);
     // Sprinting widens the view a little, which makes speed feel faster.
-    if (this.baseFov === undefined) this.baseFov = this.camera.fov;
-    const fov = this.baseFov + (this.sprinting && this.moving ? BB.CONFIG.SPRINT_FOV : 0);
+    const fov = BB.CONFIG.FOV + (this.sprinting && this.moving ? BB.CONFIG.SPRINT_FOV : 0);
     if (Math.abs(this.camera.fov - fov) > 0.05) { this.camera.fov += (fov - this.camera.fov) * 0.12; this.camera.updateProjectionMatrix(); }
     // ---- FIRST PERSON: the camera sits at your eyes and looks where you aim. ----
     if (this.firstPerson) {
@@ -3157,6 +3186,9 @@ BB.music = {
     }
   }
   addEventListener('pagehide', () => { for (const r of BB.net._locals) r.leave(); });
+  // Coming back with the browser's Back button can show the old page again,
+  // which has already left its rooms. Start fresh.
+  addEventListener('pageshow', e => { if (e.persisted && BB.game) location.reload(); });
 
   BB.net = {
     mode: 'offline',      // 'online' | 'local' | 'offline'
@@ -3182,6 +3214,9 @@ BB.music = {
           const stop = room.onPeers(ch => { const me = ch.peers.find(p => p.sameTab); if (me) { this.myPeer = me.peer; stop(); res(); } });
           setTimeout(res, 4000);
         });
+        // Remember when the connection drops (see Match.onPeers).
+        let wasUp = false;
+        if (room.onConnection) room.onConnection(up => { if (wasUp && !up) this.droppedAt = performance.now(); wasUp = up; });
         // Can I send messages? (Hosting a match needs it.)
         try { await room.emit('ping', {}); this.canHost = true; } catch (e) { this.canHost = false; }
       } else if (typeof BroadcastChannel === 'function') {
@@ -3222,6 +3257,7 @@ BB.music = {
 //  ['ko', slot, bySlot, out, cause]    a player was knocked out (out=1: eliminated)
 //  ['spawn', slot]                     a player (re)spawned at home
 //  ['bcn', slot, hp, shield, broken, bySlot]   a Beacon changed
+//  ['st', slot, alive, out]            who is in the game (sent after a change of host)
 //  ['start'] / ['win', slot] / ['cancel', reason] / ['host', peer]
 // =============================================================================
 (function () {
@@ -3249,7 +3285,7 @@ BB.music = {
         peer: p.peer, name: p.name, slot: p.slot,
         hp: C.MAX_HP, armor: 0, inv: emptyInv(), alive: false, out: false, respawnAt: 0,
         lastHitBy: -1, lastHitAt: 0, lastDamageAt: 0, lastRegen: 0, nextHit: 0, nextMine: 0,
-        pos: null, held: 'hand', present: false, goneSince: 0, lastReq: 0,
+        pos: null, held: 'hand', present: false, ready: false, goneSince: 0, lastReq: 0,
       }));
       this.beacons = this.map.islands.map(() => ({ hp: C.BEACON_HP, shield: 0, shieldUntil: 0, broken: false }));
       this.seq = 1; this.logStart = 1; this.log = []; this.out = []; this.lastFlush = 0;
@@ -3260,16 +3296,19 @@ BB.music = {
       this.startAt = Date.now() + (info.practice ? 0 : C.COUNTDOWN_S * 1000);   // practice starts right away
       this.gen = from ? (from.hostGen || 0) + 1 : 0;   // how many times this match has changed host
 
-      if (from) this.takeOver(from);
+      if (from) this.takeOver(from, fresh);
       this.unsub = room.onPeers(ch => this.onPeers(ch.peers));
       this.timer = setInterval(() => this.tick(), C.NET.HOST_TICK_MS);
       console.log('[host] match', info.id, 'fairness check:', this.fair.ok ? 'PASSED' : 'FAILED', this.fair.counts[0]);
     }
 
     // Continue a match whose host left, from what this player's screen knows.
-    takeOver(mc) {
+    takeOver(mc, fresh) {
       const now = Date.now();
-      this.seq = this.logStart = mc.nextSeq;
+      // Some players may already have heard a little more from the old host than
+      // I did. Number my events well past that, so nobody skips them as "old".
+      const heard = this.room.peers().map(q => q.presence && q.presence.ack).filter(n => Number.isInteger(n) && n < mc.nextSeq + 5000);
+      this.seq = this.logStart = Math.max(mc.nextSeq, ...heard) + 1000;
       this.started = true; this.over = mc.over;
       for (const p of this.players) {
         const s = mc.players[p.slot];
@@ -3292,6 +3331,12 @@ BB.music = {
         if (p && Array.isArray(rq)) for (const r of rq) p.lastReq = Math.max(p.lastReq, r[0]);
       }
       this.push(['host', BB.net.myPeer]);
+      // Tell everyone how things stand now, in case somebody missed the last
+      // messages of the old host: players, Beacons and every changed block.
+      for (const p of this.players) { this.push(['st', p.slot, p.alive ? 1 : 0, p.out ? 1 : 0]); this.push(['hp', p.slot, p.hp]); this.pushInv(p); }
+      this.beacons.forEach((b, slot) => this.push(['bcn', slot, b.hp, b.shield, b.broken ? 1 : 0, -1]));
+      fresh.forEach((x, y, z, id) => { const now = this.world.get(x, y, z); if (now !== id) this.push(['b', x, y, z, now]); });
+      this.world.forEach((x, y, z, id) => { if (!fresh.get(x, y, z)) this.push(['b', x, y, z, id]); });
       this.room.presence({ hs: this.gen });   // tell everyone I run the match now
     }
 
@@ -3338,7 +3383,8 @@ BB.music = {
         if (!p) continue;
         p.present = true;
         const pr = peer.presence || {};
-        if (Array.isArray(pr.p) && pr.p.length >= 3) p.pos = pr.p;
+        if (Array.isArray(pr.p) && pr.p.length >= 3 && pr.p.every(Number.isFinite)) p.pos = pr.p;
+        if (pr.ack > 0) p.ready = true;   // their match screen is open
         if (typeof pr.h === 'string') p.held = pr.h;
         if (Array.isArray(pr.rq)) for (const r of pr.rq) {
           if (!Array.isArray(r) || typeof r[0] !== 'number' || r[0] <= p.lastReq) continue;
@@ -3499,7 +3545,7 @@ BB.music = {
       const cells = [];
       for (let i = 1; i <= C.LIGHT_BRIDGE_LENGTH; i++) {
         const x = fx + sx * i, z = fz + sz * i;
-        if (this.world.get(x, y, z) !== 0) continue;
+        if (this.world.get(x, y, z) !== 0 || this.occupied(x, y, z, 0)) continue;   // never inside a player
         this.world.set(x, y, z, B.LIGHT);
         this.push(['b', x, y, z, B.LIGHT]);
         cells.push([x, y, z]);
@@ -3548,7 +3594,8 @@ BB.music = {
       if (!this.started) {
         if (now < this.startAt) return;
         const missing = this.players.filter(p => !p.present);
-        if (missing.length && now < this.startAt + 6000) return;   // a little grace time
+        // A little grace time, so everyone sees the start.
+        if (this.players.some(p => !p.present || !p.ready) && now < this.startAt + 6000) return;
         if (missing.length) { this.over = true; this.push(['cancel', 'missing']); this.flush(); return; }
         this.started = true;
         this.push(['start']);
@@ -3705,6 +3752,7 @@ BB.music = {
       this.started = false; this.over = false; this.voidSent = false; this.deadUntil = 0; this.returnAt = 0;
       this.shopOpen = false;
       this.hostPeer = info.host;
+      this.madeAt = performance.now();
 
       this.unsubs = [
         room.on('ev', m => { if (this.fromHost(m.peer)) this.onBatch(m.data); }),
@@ -3731,7 +3779,9 @@ BB.music = {
       if (this.mySlot < 0) return;
       this.rq.push([++this.reqSeq, type, ...args]);
       if (this.rq.length > 16) this.rq.shift();
-      this.room.presence({ rq: this.rq });
+      // Send where I stand and what I hold along with it, so the host judges
+      // the request from this moment and not from a moment ago.
+      this.room.presence({ rq: this.rq, p: this.posArr(), h: this.held() });
     }
 
     // ---- events from the host ----------------------------------------------------
@@ -3754,7 +3804,10 @@ BB.music = {
     }
     onBatch(d) {
       if (!d || typeof d.s !== 'number' || !Array.isArray(d.e)) return;
-      if (d.j && d.s > this.nextSeq) this.nextSeq = d.s;          // host changed and cannot resend older events
+      if (d.j && d.s > this.nextSeq) {          // host changed and cannot resend older events
+        this.nextSeq = d.s;
+        for (const s of this.buffer.keys()) if (s < d.s) this.buffer.delete(s);
+      }
       d.e.forEach((ev, i) => { const s = d.s + i; if (s >= this.nextSeq) this.buffer.set(s, ev); });
       while (this.buffer.has(this.nextSeq)) {
         const ev = this.buffer.get(this.nextSeq); this.buffer.delete(this.nextSeq); this.nextSeq++;
@@ -3776,7 +3829,7 @@ BB.music = {
           const before = this.world.get(x, y, z);
           this.world.set(x, y, z, id);
           this.pending.delete(BB.util.key(x, y, z));
-          if (this.started) {
+          if (this.started && before !== id) {
             // What happened to the block decides the sound; further away is quieter.
             const A = BB.audio, cx = x + 0.5, cy = y + 0.5, cz = z + 0.5;
             if (!id) A.at(before === B.LIGHT ? 'fade' : 'break', cx, cy, cz, before);
@@ -3819,7 +3872,8 @@ BB.music = {
         }
         case 'ko': {
           const [, s, by, out, cause] = ev, p = this.players[s]; if (!p) break;
-          p.alive = false; p.out = !!out;
+          p.alive = false; p.out = !!out; p.hp = 0;
+          if (s === me) BB.hud.updateHealth(this);
           const who = nameOf(s);
           let text = cause === 'left' ? who + ' left the match' : by >= 0 ? nameOf(by) + ' knocked out ' + who : cause === 'void' ? who + ' fell into the void' : who + ' was knocked out';
           if (out && cause !== 'left') text += ' — eliminated';
@@ -3841,7 +3895,10 @@ BB.music = {
           const isl = this.map.islands[ev[1]];
           p.target = [isl.spawn[0], isl.spawn[1], isl.spawn[2], isl.faceYaw]; p.av.position.set(...isl.spawn);
           if (ev[1] === me) {
-            this.player.teleport(isl.spawn[0], isl.spawn[1], isl.spawn[2], isl.faceYaw);
+            // Somebody built on your spawn? Then you appear on top of it, never inside.
+            let y = isl.spawn[1];
+            while (y < 40 && this.world.boxBlocked(isl.spawn[0], y, isl.spawn[2], 0.3, C.STAND_HEIGHT)) y++;
+            this.player.teleport(isl.spawn[0], y, isl.spawn[2], isl.faceYaw);
             this.player.frozen = false; this.voidSent = false; this.deadUntil = 0;
             BB.audio.play('respawn');
             BB.hud.banner(null); BB.hud.updateHealth(this);
@@ -3860,6 +3917,7 @@ BB.music = {
             BB.hud.feed(team(s).name + ' Beacon was broken' + (by >= 0 ? ' by ' + nameOf(by) : '') + '!', team(s).css);
             BB.audio.play('broken');
             if (s === me) BB.hud.banner('Your Beacon is broken!', 'No more respawns. Stay on your feet.', 3500);
+            if (s === me && this.shopOpen) BB.hud.renderShop(this);   // no more shields for sale
           } else if (by >= 0 && s === me) { BB.hud.alertBeacon(); BB.audio.play('beacon'); }
           else if (by >= 0 && by === me) BB.audio.play('beacon');
           BB.hud.updateBeacons(this);
@@ -3885,6 +3943,13 @@ BB.music = {
           BB.audio.play('cancel');
           this.returnAt = performance.now() + 3000; this.requeue = true;
           break;
+        // After a change of host: is this player in the game right now?
+        case 'st': {
+          const p = this.players[ev[1]]; if (!p) break;
+          if (ev[2] && !p.alive) this.apply(['spawn', ev[1]]);
+          else if ((!ev[2] && p.alive) || (ev[3] && !p.out)) this.apply(['ko', ev[1], -1, ev[3], 'sync']);
+          break;
+        }
         case 'host': if (this.players.some(p => p.peer === ev[1])) this.hostPeer = ev[1]; BB.hud.feed('A new player is hosting the match', '#9a98c8'); BB.audio.play('notify'); break;
       }
     }
@@ -3918,6 +3983,13 @@ BB.music = {
 
     // If the host closed the game, the next player in line takes over hosting.
     checkHost(now) {
+      // The match never started, because the host left during the countdown.
+      // Nobody can take over yet, so go back and queue again.
+      if (!this.started && !this.over) {
+        this.noHost = this.present && !this.present.has(this.hostPeer) ? (this.noHost || 0) + 1 : 0;
+        if (this.noHost >= 4 || now - this.madeAt > 25000) this.apply(['cancel']);
+        return;
+      }
       if (!this.hostGone || now - this.hostGone < 4000 || this.game.host) return;
       const peers = this.room.peers();
       const next = this.players.find(p => !p.out && p.peer !== this.hostPeer && peers.some(q => q.peer === p.peer && q.presence && q.presence.ch));
@@ -3962,7 +4034,7 @@ BB.music = {
       return Math.hypot(b.x - s[0], b.z - s[2]) <= C.SHOP_RANGE;
     }
     openShop() { this.shopOpen = true; this.game.input.release(); this.game.input.enabled = false; BB.hud.openShop(this); BB.audio.play('open'); }
-    closeShop() { if (!this.shopOpen) return; this.shopOpen = false; this.game.input.enabled = true; BB.hud.closeShop(); BB.audio.play('close'); if (!this.over) this.game.input.capture(); }
+    closeShop() { if (!this.shopOpen) return; this.shopOpen = false; this.game.input.enabled = true; BB.hud.closeShop(); BB.audio.play('close'); if (!this.over && !this.game.input.menuOpen()) this.game.input.capture(); }
     buy(id) { this.request('buy', id); }
 
     // ---- every frame ---------------------------------------------------------------
@@ -3972,12 +4044,13 @@ BB.music = {
 
       // Hotbar choice.
       for (let i = 1; i <= 9; i++) if (inp.took('key:' + i)) this.slot = i - 1;
-      if (inp.wheel && (inp.locked || inp.touch || inp.keys.shift)) { this.slot = (this.slot + inp.wheel + 9) % 9; inp.wheel = 0; }
+      if (inp.wheel && (inp.locked || inp.touch || inp.keys.shift)) { this.slot = ((this.slot + inp.wheel) % 9 + 9) % 9; inp.wheel = 0; }
       if (inp.took('key:q') || inp.took('shape')) { if (this.slot === 3) this.shapeIdx = (this.shapeIdx + 1) % BB.PLACE_SHAPES.length; this.slot = 3; }
       if (inp.took('next')) this.slot = (this.slot + 1) % 9;
       if (this.slot !== this.slotBefore || this.shapeIdx !== this.shapeBefore) {
         if (this.slotBefore !== undefined) BB.audio.play(this.shapeIdx !== this.shapeBefore ? 'shape' : 'select');
         this.slotBefore = this.slot; this.shapeBefore = this.shapeIdx;
+        BB.hud.updateInventory(this);   // the Blocks slot shows the chosen shape
       }
       const held = this.held();
 
@@ -3987,14 +4060,19 @@ BB.music = {
 
       // Move.
       P.update(dt, inp, held, r => this.has(r));
-      if (alive && !this.voidSent && P.box.y < C.VOID_Y) { this.voidSent = true; P.frozen = true; this.request('void'); BB.audio.play('fall'); }
+      if (alive && P.box.y < C.VOID_Y && (!this.voidSent || now - this.voidAt > 2000)) {
+        if (!this.voidSent) BB.audio.play('fall');
+        this.voidSent = true; this.voidAt = now; P.frozen = true; this.request('void');   // asked again if the host missed it
+      }
+      if (P.box.y < -200) { P.box.y = -200; P.vel.y = 0; }   // deep enough: stop falling
 
       // Powers and light bridge.
-      if (alive && (inp.took('key:f') || inp.took('power'))) {
+      const free = alive && inp.enabled;   // not while the shop is open
+      if (free && (inp.took('key:f') || inp.took('power'))) {
         if (held === 'cu' && this.has('cu')) { if (P.tryBurst(now)) { BB.audio.play('power'); BB.hud.toast('Copper speed burst!'); } else { BB.hud.toast('Speed burst is recharging'); BB.audio.play('recharge'); } }
         else { BB.hud.toast(BB.hud.powerHint(held)); BB.audio.play('deny'); }
       }
-      if (alive && (inp.took('key:b') || inp.took('bridge'))) {
+      if (free && (inp.took('key:b') || inp.took('bridge'))) {
         if (this.has('cr') || this.has('lum')) {
           const fx = -Math.sin(P.camYaw), fz = -Math.cos(P.camYaw);
           this.request('bridge', +fx.toFixed(2), +fz.toFixed(2));
@@ -4026,6 +4104,7 @@ BB.music = {
         } else {
           const k = BB.util.key(target.x, target.y, target.z), def = BB.BLOCKS[target.id];
           if (!def.mine) {   // you swing at it, but it does not break
+            this.mineP = 0; this.mineT = null;
             swinging = (now % 400) < 200;
             if (now >= this.nextSwing) { this.nextSwing = now + 400; BB.audio.play('clunk'); }
           }
@@ -4036,7 +4115,7 @@ BB.music = {
             if (Math.floor(this.mineP * 5) !== Math.floor((this.mineP - dt / time) * 5)) BB.audio.play('tick', 1, target.id);
             swinging = (now % 400) < 200;
             if (this.mineP >= 1) { this.request('mine', target.x, target.y, target.z); this.pending.set(k, now); this.mineP = 0; this.mineT = null; }
-          }
+          } else { this.mineP = 0; this.mineT = null; }   // already asked for this one
         }
       } else { this.mineP = 0; this.mineT = null; }
       // Show cracks that grow as the block gets closer to breaking.
@@ -4047,7 +4126,7 @@ BB.music = {
         if (this.cracks.material.map !== this.crackTex[step]) { this.cracks.material.map = this.crackTex[step]; this.cracks.material.needsUpdate = true; }
       }
 
-      if (alive && (inp.took('place') || inp.took('key:g'))) {
+      if (free && (inp.took('place') || inp.took('key:g'))) {
         if (held !== 'block') { BB.hud.toast('Pick the Blocks slot (4) to build'); BB.audio.play('deny'); }
         else if (target && target.kind === 'block') {
           const x = target.x + target.nx, y = target.y + target.ny, z = target.z + target.nz;
@@ -4055,7 +4134,7 @@ BB.music = {
           const inv = this.myInv();
           if (!inv.blocks[shape.id]) { BB.hud.toast('No ' + shape.name.toLowerCase() + ' blocks left. Buy more at your shop.'); BB.audio.play('deny'); }
           else if (!(x + 1 > P.box.x - 0.3 && x < P.box.x + 0.3 && y + 1 > P.box.y && y < P.box.y + 1.75 && z + 1 > P.box.z - 0.3 && z < P.box.z + 0.3)) {
-            const id = shape.id === 'ramp' ? BB.rampFor(Math.sin(P.yaw), Math.cos(P.yaw)) : shape.block;
+            const id = shape.id === 'ramp' ? BB.rampFor(-Math.sin(P.camYaw), -Math.cos(P.camYaw)) : shape.block;
             this.request('place', x, y, z, id);
             swinging = true;
           }
@@ -4092,7 +4171,7 @@ BB.music = {
             p.flagsBefore = p.flags;
           }
         }
-        if (p.av.userData.hurt > 0) { p.av.userData.hurt -= dt; p.av.userData.body.position.y = Math.sin(p.av.userData.hurt * 40) * 0.05; }
+        if (p.av.userData.hurt > 0) { const h = p.av.userData.hurt = Math.max(0, p.av.userData.hurt - dt); p.av.userData.body.position.y = Math.sin(h * 40) * 0.05; }
       }
 
       // Camera: behind you while alive; slowly circling the map while out.
@@ -4106,7 +4185,8 @@ BB.music = {
 
       for (const bv of this.beaconViews) bv.update(dt);
       this.midCrystal.rotation.y += dt * 0.8; this.midCrystal.position.y = 4.2 + Math.sin(performance.now() / 600) * 0.25;
-      this.sky.update(this.game.camera, new THREE.Vector3(P.box.x, P.box.y, P.box.z));
+      // The sun's shadows follow you, or the middle of the map while you watch.
+      this.sky.update(this.game.camera, out || this.over ? new THREE.Vector3(0, 0, 0) : new THREE.Vector3(P.box.x, P.box.y, P.box.z));
       // Sounds: where your ears are, nature around you, your heartbeat when
       // you are nearly knocked out, and music that gets more exciting when
       // only two players are left.
@@ -4127,6 +4207,8 @@ BB.music = {
       clearInterval(this.hostTimer);
       for (const u of this.unsubs) try { u(); } catch (_) {}
       this.view.dispose();
+      for (const t of this.crackTex) t.dispose();
+      if (this.sky.sun.shadow.map) this.sky.sun.shadow.map.dispose();
       this.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (BB._water && m === BB._water.mat) return; if (m.map && m.map !== BB._atlas.map) m.map.dispose(); m.dispose(); }); });
     }
   };
@@ -4210,6 +4292,7 @@ BB.music = {
       for (const peer of ch.peers) {
         if (peer.sameTab) continue;
         const pr = peer.presence || {};
+        if (pr.st === 'match') continue;   // away in a match
         if (!pr.n || !Array.isArray(pr.p) || pr.p.length < 4 || !pr.p.every(Number.isFinite)) continue;
         seen.add(peer.peer);
         let o = this.others.get(peer.peer);
@@ -4217,16 +4300,16 @@ BB.music = {
         const color = /^#[0-9a-f]{6}$/i.test(pr.c) ? pr.c : '#8a86a8';
         const tr = Number.isInteger(pr.tr) && pr.tr > 0 ? Math.min(pr.tr, 99999) : 0;
         // Someone else just claimed the trophy: let everyone know.
-        if (o && tr > o.tr) { BB.hud.toast(name + ' claimed a parkour trophy!'); BB.audio.play('notify'); }
+        if (o && tr > o.tr && this.game.current === this) { BB.hud.toast(name + ' claimed a parkour trophy!'); BB.audio.play('notify'); }
         if (!o || o.name !== name || o.color !== color || o.body !== pr.b || o.tr !== tr) {
-          if (o) this.scene.remove(o.av);
+          if (o) { this.scene.remove(o.av); BB.disposeAvatar(o.av); }
           o = { av: BB.makeAvatar({ body: pr.b === 'round' ? 'round' : 'blocky', color, team: 0xffffff, name: tr ? name + ' 🏆' + tr : name }), name, color, body: pr.b, tr, target: pr.p };
           o.av.position.set(pr.p[0], pr.p[1], pr.p[2]);
           this.scene.add(o.av); this.others.set(peer.peer, o);
         }
         o.target = pr.p; o.moving = !!(pr.a & 1); o.crouching = !!(pr.a & 2); o.swimming = !!(pr.a & 4); o.sprinting = !!(pr.a & 8);
       }
-      for (const [peer, o] of this.others) if (!seen.has(peer)) { this.scene.remove(o.av); this.others.delete(peer); }
+      for (const [peer, o] of this.others) if (!seen.has(peer)) { this.scene.remove(o.av); BB.disposeAvatar(o.av); this.others.delete(peer); }
       this.updateQueue();
     }
 
@@ -4239,7 +4322,8 @@ BB.music = {
 
     updateQueue() {
       const N = C.PLAYERS_PER_MATCH;
-      const here = this.room.peers().filter(p => p.presence && p.presence.n).length;
+      const away = this.game.current !== this && !!this.game.current;   // I am in a match: count everyone
+      const here = this.room.peers().filter(p => p.presence && p.presence.n && (away || p.presence.st !== 'match')).length;
       BB.hud.lobbyCount(here);
       if (this.pending) return;
       if (!this.queued) return;
@@ -4427,12 +4511,17 @@ BB.music = {
       $('leaveQueue').onclick = () => { if (BB.game && BB.game.lobby) BB.game.lobby.leaveQueue(); };
       $('toLobby').onclick = () => { if (BB.game && BB.game.match) BB.game.backToLobby({}); };
       addEventListener('keydown', e => {
-        if (e.key === 'h' || e.key === 'H') { if (document.activeElement.tagName !== 'INPUT') this.help($('help').hidden); }
-        if ((e.key === 'm' || e.key === 'M') && document.activeElement.tagName !== 'INPUT' && !e.repeat) music();
-        if (e.key === 'Escape' && !$('help').hidden) this.help(false);
+        if (e.repeat || e.metaKey || e.ctrlKey || document.activeElement.tagName === 'INPUT') return;
+        const k = BB.util.keyName(e);
+        if (k === 'h') this.help($('help').hidden);
+        if (k === 'm') music();
+        // Esc closes only the help (it must not also leave the queue or close the shop).
+        if (k === 'escape' && !$('help').hidden) { this.help(false); if (BB.game) BB.game.input.took('key:escape'); }
       });
+      // After a click, a button must not stay selected: Space would press it again.
+      document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('#hud button'); if (b) b.blur(); });
     },
-    help(show) { if ($('help').hidden === show) BB.audio.play('page'); $('help').hidden = !show; if (BB.game) { if (show) BB.game.input.release(); else BB.game.input.capture(); } this.menuCursor(); },
+    help(show) { if ($('help').hidden === show) BB.audio.play('page'); $('help').hidden = !show; this.menuCursor(); if (BB.game) { if (show) BB.game.input.release(); else if (!BB.game.input.menuOpen()) BB.game.input.capture(); } },
 
     // ---- lobby -----------------------------------------------------------------
     showLobby() {
@@ -4866,7 +4955,7 @@ BB.music = {
     g.enterMatch();
   }
   pb.onclick = () => { pb.blur(); practice(); };
-  addEventListener('keydown', e => { if ((e.key === 'p' || e.key === 'P') && !e.repeat) practice(); });
+  addEventListener('keydown', e => { if (BB.util.keyName(e) === 'p' && !e.repeat && !e.metaKey && !e.ctrlKey) practice(); });
   setInterval(() => {
     const g = BB.game, m = g && g.match;
     pb.hidden = !g || (m ? !m.info.practice : !!g.lobby.pending);
@@ -4952,7 +5041,7 @@ BB.music = {
       this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-      this.camera = new THREE.PerspectiveCamera(62, 1, 0.1, 2200);
+      this.camera = new THREE.PerspectiveCamera(BB.CONFIG.FOV, 1, 0.1, 2200);
       this.input = new BB.Input(canvas);
       this.resize(); addEventListener('resize', () => this.resize());
       BB.hud.init();
@@ -4973,6 +5062,7 @@ BB.music = {
 
     resize() {
       const w = innerWidth, h = innerHeight;
+      if (!w || !h) return;   // the window is hidden
       this.renderer.setSize(w, h, false);
       this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     }
@@ -4981,19 +5071,23 @@ BB.music = {
     prepareMatch(info, isHost) {
       this.matchInfo = info; this.matchRoom = null;
       BB.net.joinMatchRoom('m-' + info.id).then(room => {
+        if (this.matchInfo !== info) { room.leave().catch(() => {}); return; }   // no longer needed
         this.matchRoom = room;
         if (isHost) this.host = new BB.Host(room, info);
         room.presence({ n: this.profile.name, ch: BB.net.canHost ? 1 : 0, rq: [] });
       }).catch(err => {
         console.error(err);
+        if (this.matchInfo !== info) return;
+        this.matchInfo = null;
         BB.hud.toast('Could not join the match room');
         this.lobby.cancelPending(true);
       });
     }
 
     // The countdown hit zero: teleport into the match.
-    enterMatch() {
-      if (!this.matchRoom) { setTimeout(() => this.enterMatch(), 300); return; }
+    enterMatch(info = this.matchInfo) {
+      if (!info || this.matchInfo !== info) return;   // that match was called off
+      if (!this.matchRoom) { setTimeout(() => this.enterMatch(info), 300); return; }
       BB.hud.whiteout(true);
       setTimeout(() => {
         this.lobby.pause();
@@ -5006,12 +5100,15 @@ BB.music = {
 
     // Back to the lobby after a match (or after leaving as a spectator).
     backToLobby(opts) {
+      if (this.leaving) return;   // already on the way
+      this.leaving = true;
       BB.hud.whiteout(true);
       BB.audio.play('teleport');
       setTimeout(() => {
         if (this.match) { this.match.closeShop(); this.match.dispose(); this.match = null; }
         if (this.host) { this.host.stop(); this.host = null; }
         if (this.matchRoom) { this.matchRoom.leave().catch(() => {}); this.matchRoom = null; }
+        this.matchInfo = null; this.leaving = false;
         this.input.mining = false; this.input.enabled = true;   // the mouse stays captured
         BB.hud.showLobby();
         this.current = this.lobby;
@@ -5067,6 +5164,7 @@ BB.music = {
       await BB.net.connect();
       try { BB.game = new BB.Game(profile); } catch (err) {
         console.error(err);
+        if (document.pointerLockElement) document.exitPointerLock();   // give the mouse back
         $('go').disabled = false; $('go').textContent = 'Try again';
         $('titleNote').textContent = 'The 3D view could not start. Close other tabs or try another browser.';
         return;

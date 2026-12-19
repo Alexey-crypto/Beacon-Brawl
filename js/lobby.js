@@ -76,6 +76,7 @@
       for (const peer of ch.peers) {
         if (peer.sameTab) continue;
         const pr = peer.presence || {};
+        if (pr.st === 'match') continue;   // away in a match
         if (!pr.n || !Array.isArray(pr.p) || pr.p.length < 4 || !pr.p.every(Number.isFinite)) continue;
         seen.add(peer.peer);
         let o = this.others.get(peer.peer);
@@ -83,16 +84,16 @@
         const color = /^#[0-9a-f]{6}$/i.test(pr.c) ? pr.c : '#8a86a8';
         const tr = Number.isInteger(pr.tr) && pr.tr > 0 ? Math.min(pr.tr, 99999) : 0;
         // Someone else just claimed the trophy: let everyone know.
-        if (o && tr > o.tr) { BB.hud.toast(name + ' claimed a parkour trophy!'); BB.audio.play('notify'); }
+        if (o && tr > o.tr && this.game.current === this) { BB.hud.toast(name + ' claimed a parkour trophy!'); BB.audio.play('notify'); }
         if (!o || o.name !== name || o.color !== color || o.body !== pr.b || o.tr !== tr) {
-          if (o) this.scene.remove(o.av);
+          if (o) { this.scene.remove(o.av); BB.disposeAvatar(o.av); }
           o = { av: BB.makeAvatar({ body: pr.b === 'round' ? 'round' : 'blocky', color, team: 0xffffff, name: tr ? name + ' 🏆' + tr : name }), name, color, body: pr.b, tr, target: pr.p };
           o.av.position.set(pr.p[0], pr.p[1], pr.p[2]);
           this.scene.add(o.av); this.others.set(peer.peer, o);
         }
         o.target = pr.p; o.moving = !!(pr.a & 1); o.crouching = !!(pr.a & 2); o.swimming = !!(pr.a & 4); o.sprinting = !!(pr.a & 8);
       }
-      for (const [peer, o] of this.others) if (!seen.has(peer)) { this.scene.remove(o.av); this.others.delete(peer); }
+      for (const [peer, o] of this.others) if (!seen.has(peer)) { this.scene.remove(o.av); BB.disposeAvatar(o.av); this.others.delete(peer); }
       this.updateQueue();
     }
 
@@ -105,7 +106,8 @@
 
     updateQueue() {
       const N = C.PLAYERS_PER_MATCH;
-      const here = this.room.peers().filter(p => p.presence && p.presence.n).length;
+      const away = this.game.current !== this && !!this.game.current;   // I am in a match: count everyone
+      const here = this.room.peers().filter(p => p.presence && p.presence.n && (away || p.presence.st !== 'match')).length;
       BB.hud.lobbyCount(here);
       if (this.pending) return;
       if (!this.queued) return;

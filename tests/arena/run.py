@@ -8,14 +8,14 @@ Every time:
     .venv/bin/python tests/arena/run.py            (all checks)
     .venv/bin/python tests/arena/run.py match4     (one check)
 
-It uses its own clean copy of Chromium, not your Chrome. "original" also needs the internet (it opens the normal version).
+It uses its own clean copy of Chromium, not your Chrome. "original", "controls" and "leavers" also need the internet (they open the normal version).
 """
-import base64, functools, http.server, json, os, pathlib, re, subprocess, sys, tempfile, threading
+import base64, concurrent.futures, functools, http.server, json, os, pathlib, re, subprocess, sys, tempfile, threading
 import playwright
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 ARENA = ROOT / 'arena'
-SUITES = ['launch', 'saves', 'play', 'touch', 'online2', 'match4', 'takeover', 'original']
+SUITES = ['launch', 'saves', 'play', 'touch', 'online2', 'match4', 'takeover', 'original', 'controls', 'leavers']
 problems = []
 
 def check(ok, text):
@@ -59,19 +59,26 @@ def main():
     driver = pathlib.Path(playwright.__file__).parent / 'driver'
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(ROOT))
     handler.func.log_message = lambda *a: None
+    http.server.ThreadingHTTPServer.request_queue_size = 128      # several browsers load many files at once
     server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     with tempfile.TemporaryDirectory() as tmp:
         (pathlib.Path(tmp) / 'game.html').write_text(html, 'utf-8')
         env = {**os.environ, 'PW': str(driver / 'package'), 'GAME': tmp + '/game.html', 'SITE': f'http://127.0.0.1:{server.server_port}/', 'SHOTS': os.environ.get('SHOTS', '')}
         todo = [s for s in SUITES if s in want]
-        for batch in (todo[:4], todo[4:]):          # at most 4 browsers at a time
-          jobs = [(s, subprocess.Popen([str(driver / 'node'), str(pathlib.Path(__file__).with_name('suites.js')), s], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)) for s in batch]
-          for name, job in jobs:
+        def run(name):
+            job = subprocess.Popen([str(driver / 'node'), str(pathlib.Path(__file__).with_name('suites.js')), name], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             try: out, _ = job.communicate(timeout=150)
             except subprocess.TimeoutExpired: job.kill(); out, _ = job.communicate(); out += '  FAIL  time limit\n'
-            print(name + '\n' + out.rstrip(), flush=True)
-            if job.returncode: problems.append(name)
+            return out, job.returncode
+        # At most 4 browsers at a time. The longest checks start first.
+        order = sorted(todo, key=lambda n: n not in ('leavers', 'match4', 'takeover', 'original'))
+        with concurrent.futures.ThreadPoolExecutor(4) as pool:
+            jobs = {name: pool.submit(run, name) for name in order}
+            for name in todo:
+                out, code = jobs[name].result()
+                print(name + '\n' + out.rstrip(), flush=True)
+                if code: problems.append(name)
     print('\nALL CHECKS PASSED' if not problems else '\nFAILED: ' + '; '.join(problems))
     sys.exit(bool(problems))
 

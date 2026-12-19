@@ -31,12 +31,17 @@
       $('leaveQueue').onclick = () => { if (BB.game && BB.game.lobby) BB.game.lobby.leaveQueue(); };
       $('toLobby').onclick = () => { if (BB.game && BB.game.match) BB.game.backToLobby({}); };
       addEventListener('keydown', e => {
-        if (e.key === 'h' || e.key === 'H') { if (document.activeElement.tagName !== 'INPUT') this.help($('help').hidden); }
-        if ((e.key === 'm' || e.key === 'M') && document.activeElement.tagName !== 'INPUT' && !e.repeat) music();
-        if (e.key === 'Escape' && !$('help').hidden) this.help(false);
+        if (e.repeat || e.metaKey || e.ctrlKey || document.activeElement.tagName === 'INPUT') return;
+        const k = BB.util.keyName(e);
+        if (k === 'h') this.help($('help').hidden);
+        if (k === 'm') music();
+        // Esc closes only the help (it must not also leave the queue or close the shop).
+        if (k === 'escape' && !$('help').hidden) { this.help(false); if (BB.game) BB.game.input.took('key:escape'); }
       });
+      // After a click, a button must not stay selected: Space would press it again.
+      document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('#hud button'); if (b) b.blur(); });
     },
-    help(show) { if ($('help').hidden === show) BB.audio.play('page'); $('help').hidden = !show; if (BB.game) { if (show) BB.game.input.release(); else BB.game.input.capture(); } this.menuCursor(); },
+    help(show) { if ($('help').hidden === show) BB.audio.play('page'); $('help').hidden = !show; this.menuCursor(); if (BB.game) { if (show) BB.game.input.release(); else if (!BB.game.input.menuOpen()) BB.game.input.capture(); } },
 
     // ---- lobby -----------------------------------------------------------------
     showLobby() {

@@ -11,6 +11,7 @@ BB.Input = class {
   constructor(canvas) {
     this.canvas = canvas;
     this.keys = {};
+    this.codes = {};                      // which key name each physical key was pressed as
     this.lookDX = 0; this.lookDY = 0;     // mouse/touch look since last frame
     this.mining = false;                  // left button / Mine button held
     this.pressed = new Set();             // one-shot actions this frame ('place', 'jump', 'power', ...)
@@ -36,7 +37,10 @@ BB.Input = class {
     const typing = () => { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'); };
     addEventListener('keydown', e => {
       if (typing()) return;
-      const k = e.key.toLowerCase();
+      const k = BB.util.keyName(e);
+      // Cmd or Ctrl with another key is a browser shortcut, not a game key.
+      if ((e.metaKey || e.ctrlKey) && k !== 'meta' && k !== 'control') return;
+      if (e.code) this.codes[e.code] = k;
       if (!this.keys[k]) {
         this.pressed.add('key:' + k);
         // Double-tap W (or the up arrow) quickly to start sprinting.
@@ -50,8 +54,10 @@ BB.Input = class {
       if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'tab'].includes(k)) e.preventDefault();
     });
     addEventListener('keyup', e => {
-      const k = e.key.toLowerCase();
+      const k = this.codes[e.code] || BB.util.keyName(e);
       this.keys[k] = false;
+      // A Mac does not tell us when a key is let go while Cmd is held, so let go of all of them.
+      if (k === 'meta') { this.keys = {}; this.sprintTap = false; }
       if (k === 'w' || k === 'arrowup') this.sprintTap = false;   // letting go of W ends a double-tap sprint
     });
     addEventListener('blur', () => { this.keys = {}; this.mining = false; this.sprintTap = false; });
@@ -75,6 +81,10 @@ BB.Input = class {
     };
     document.addEventListener('pointerlockerror', failed);
     let rDrag = null;
+    // A real mouse on a computer that also has a touch screen: back to mouse controls.
+    c.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'mouse' && this.touch && !matchMedia('(pointer: coarse)').matches) { this.touch = false; document.body.classList.remove('touch'); }
+    });
     c.addEventListener('mousedown', e => {
       if (!this.enabled || this.touch) return;
       if (!this.locked && e.button === 0 && performance.now() - this.lastLockFail > 1200) {

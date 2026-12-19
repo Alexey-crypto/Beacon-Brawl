@@ -61,6 +61,17 @@ BB.util = {
     return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   },
 
+  // Which key was pressed, as a simple name ('w', '3', ' ', 'shift').
+  // Letters work on every keyboard: on a Russian one, for example, the W key
+  // types another letter, so we go by its place on the keyboard. Number keys
+  // always count as numbers, also while Shift is held.
+  keyName(e) {
+    const k = String(e.key || '').toLowerCase(), code = e.code || '';
+    if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+    if (/^Key[A-Z]$/.test(code) && !/^[a-z]$/.test(k)) return code.slice(3).toLowerCase();
+    return k;
+  },
+
   // Seconds as "0:15".
   mmss(s) { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); },
 };

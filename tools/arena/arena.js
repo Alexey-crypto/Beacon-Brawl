@@ -284,7 +284,7 @@
     g.enterMatch();
   }
   pb.onclick = () => { pb.blur(); practice(); };
-  addEventListener('keydown', e => { if ((e.key === 'p' || e.key === 'P') && !e.repeat) practice(); });
+  addEventListener('keydown', e => { if (BB.util.keyName(e) === 'p' && !e.repeat && !e.metaKey && !e.ctrlKey) practice(); });
   setInterval(() => {
     const g = BB.game, m = g && g.match;
     pb.hidden = !g || (m ? !m.info.practice : !!g.lobby.pending);

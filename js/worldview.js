@@ -157,7 +157,9 @@
     // A changed block can reveal faces in the neighbouring chunk too.
     markAround(x, y, z) {
       const add = (a, b, c) => this.dirty.add(BB.World.chunkKey(a >> 4, b >> 4, c >> 4));
-      add(x, y, z); add(x + 1, y, z); add(x - 1, y, z); add(x, y + 1, z); add(x, y - 1, z); add(x, y, z + 1); add(x, y, z - 1);
+      add(x, y, z);
+      // The corners count too: the soft corner shadows look at blocks diagonally.
+      for (const a of [-1, 1]) for (const b of [-1, 1]) for (const c of [-1, 1]) add(x + a, y + b, z + c);
     }
 
     // Remember (or forget) a light-giving block at x, y, z.
@@ -373,6 +375,7 @@
 
     dispose() {
       for (const { solid, clear, water } of this.meshes.values()) for (const m of [solid, clear, water]) if (m) m.geometry.dispose();
+      this.matSolid.dispose(); this.matClear.dispose();
       this.scene.remove(this.group);
       this.world.onChange = null;
     }

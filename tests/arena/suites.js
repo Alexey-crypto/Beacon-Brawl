@@ -290,7 +290,105 @@ const suites = {
     check(await until(on, 45000), 'a 4-player match starts'); await sleep(2500); await shot(pages[3], 'original-match');
     check(!errors.length, 'no errors ' + errors.join(' | '));
   },
+
+  // Small glitches that were fixed once, in the normal version. Each line is one old bug.
+  async controls(b) {
+    const { p, errors } = await solo(b), ev = (fn, a) => p.evaluate(fn, a), frames = n => ev(n => new Promise(r => { const f = () => n-- ? requestAnimationFrame(f) : r(); f(); }), n);
+    const key = (type, key, code, more = {}) => ev(([type, key, code, more]) => dispatchEvent(new KeyboardEvent(type, { key, code, bubbles: true, cancelable: true, ...more })), [type, key, code, more]);
+    // ---- in the lobby ----
+    await key('keydown', 'ц', 'KeyW'); const ru = await ev(() => BB.game.input.move().f); await key('keyup', 'ц', 'KeyW');
+    check(ru === 1 && await ev(() => BB.game.input.move().f) === 0, 'W walks with a Russian keyboard too');
+    await key('keydown', 'Meta', 'MetaLeft', { metaKey: true }); await key('keydown', 'd', 'KeyD', { metaKey: true }); await key('keyup', 'Meta', 'MetaLeft');
+    check(await ev(() => BB.game.input.move().s) === 0, 'a Cmd shortcut does not leave a key stuck');
+    await ev(() => { BB.game.input.keys = {}; });
+    await p.keyboard.down('h'); await p.keyboard.down('h');
+    check(await p.locator('#help').isVisible(), 'holding H opens the help once (no flicker)'); await p.keyboard.up('h');
+    await ev(() => { BB.hud.help(true); BB.game.lobby.joinQueue(); }); await p.keyboard.press('Escape'); await frames(3);
+    check(await ev(() => document.getElementById('help').hidden && BB.game.lobby.queued), 'Esc closes the help and keeps your place in the queue'); await ev(() => BB.game.lobby.leaveQueue());
+    const away = await ev(() => { const L = BB.game.lobby, pr = st => ({ peers: [{ peer: 'x', presence: { n: 'Other_One', c: '#4fbf6a', b: 'round', p: [0, 1, 0, 0], a: 0, st } }] }); L.onPeers(pr('idle')); const a = L.others.size; L.onPeers(pr('match')); return [a, L.others.size]; });
+    check(away[0] === 1 && away[1] === 0, 'a player who went to a match does not stay behind in the lobby as a statue');
+    await p.keyboard.down('r'); await p.keyboard.down('w'); await sleep(700);
+    await enterSolo(p); await p.keyboard.up('w'); await p.keyboard.up('r'); await sleep(900);
+    check(await ev(() => Math.abs(BB.game.camera.fov - 62) < 0.5), 'sprinting into a match does not leave the view too wide (' + await ev(() => BB.game.camera.fov.toFixed(1)) + ')');
+    // ---- in a match ----
+    await p.keyboard.down('Shift'); await p.keyboard.press('Digit3'); await p.keyboard.up('Shift'); await frames(2);
+    check(await ev(() => BB.game.match.slot) === 2, 'number keys work while crouching');
+    const slot = await ev(async () => { const m = BB.game.match, i = BB.game.input; i.locked = true; m.slot = 2; for (let k = 0; k < 15; k++) document.getElementById('game').dispatchEvent(new WheelEvent('wheel', { deltaY: -1, cancelable: true })); await new Promise(r => setTimeout(r, 120)); i.locked = false; return m.slot; });
+    check(slot >= 0 && slot <= 8, 'a very fast scroll stays on a real slot (' + slot + ')');
+    await ev(() => { const m = BB.game.match, inv = m.myInv(); inv.blocks.cube = 5; inv.blocks.round = 7; m.slot = 3; m.shapeIdx = 0; BB.hud.updateInventory(m); }); await frames(2); await p.keyboard.press('q'); await frames(2);
+    check(await p.locator('#n3').textContent() === '7', 'Q shows the new shape and its count in the hotbar');
+    const crack = await ev(async () => { const m = BB.game.match, wait = ms => new Promise(r => setTimeout(r, ms)), real = m.aim; let t = { kind: 'block', x: 0, y: 1, z: 0, nx: 0, ny: 1, nz: 0, id: BB.B.LOG };
+      const P = m.player; m.aim = () => ({ ...t, x: Math.floor(P.box.x - Math.sin(P.camYaw) * 2), y: 2, z: Math.floor(P.box.z - Math.cos(P.camYaw) * 2) }); m.slot = 0; BB.game.input.mining = true; await wait(400); const a = m.cracks.visible; t.id = Object.values(BB.BLOCKS).find(d => d.id && d.see && d.solid && !d.mine).id; await wait(150); const c = m.cracks.visible; BB.game.input.mining = false; m.aim = real; return [a, c]; });
+    check(crack[0] && !crack[1], 'no cracks on blocks that cannot break ' + crack);
+    const ramp = await ev(async () => { const m = BB.game.match, P = m.player, real = m.aim, req = m.request; let id = 0; m.request = (t, ...a) => { if (t === 'place') id = a[3]; }; m.aim = () => ({ kind: 'block', x: 500, y: 0, z: 500, nx: 0, ny: 1, nz: 0, id: 1 }); P.firstPerson = false; P.camYaw = 0; P.yaw = 0; m.myInv().blocks.ramp = 1; m.slot = 3; m.shapeIdx = 3; BB.game.input.pressed.add('place'); await new Promise(r => setTimeout(r, 120)); m.aim = real; m.request = req; return BB.BLOCKS[id] && BB.BLOCKS[id].rise; });
+    check(String(ramp) === '0,-1', 'a ramp goes up the way you look, not the way you walked (' + ramp + ')');
+    const near = await ev(async () => { const m = BB.game.match, W = m.world, isl = m.map.islands[m.mySlot]; let log; W.forEach((x, y, z, id) => { if (id === BB.B.LOG && !log && Math.hypot(x - isl.cx, z - isl.cz) < isl.R && y < 3) log = [x, y, z]; });
+      await new Promise(r => setTimeout(r, 300)); m.player.frozen = true; m.lastPos = performance.now(); m.player.teleport(log[0] + 1.6, log[1], log[2] + .5, 0); m.player.yaw = -Math.PI / 2; m.request('mine', ...log); m.lastPos = performance.now() + 250; await new Promise(r => setTimeout(r, 220)); const gone = W.get(...log) === 0; m.player.frozen = false; return gone; });
+    check(near, 'a request is judged from where you stand now, not from a moment ago');
+    const grab = await ev(async () => { const m = BB.game.match, i = BB.game.input, s = m.myIsland().shop, real = i.capture; let n = 0; m.player.teleport(...m.myIsland().spawn, 0); m.openShop(); i.capture = () => { n++; }; BB.hud.help(true); BB.hud.help(false); i.capture = real; m.closeShop(); return n; });
+    check(grab === 0, 'closing the help while the shop is open keeps the mouse free');
+    const hurt = await ev(async () => { const m = BB.game.match, av = m.players[0].av; av.userData.hurt = 0.2; await new Promise(r => setTimeout(r, 500)); return av.userData.body.position.y; });
+    check(hurt === 0, 'a hit character stands straight again (' + hurt + ')');
+    // A block was built on your spawn, and your first "I fell" message got lost.
+    const back = await ev(async () => { const g = BB.game, m = g.match, s = m.myIsland().spawn, x = Math.floor(s[0]), z = Math.floor(s[2]); for (const w of [g.host.world, m.world]) { w.set(x, 1, z, BB.B.CUBE); w.set(x, 2, z, BB.B.CUBE); } g.host.players[0].lastReq = m.reqSeq + 1; m.player.box.y = -60; const t0 = performance.now(), wait = ms => new Promise(r => setTimeout(r, ms)); while (m.players[0].alive && performance.now() - t0 < 6000) await wait(50); const ko = !m.players[0].alive, hp = document.getElementById('hpText').textContent; while (!m.players[0].alive && performance.now() - t0 < 12000) await wait(50); const b = m.player.box; return { ko, hp, back: m.players[0].alive, free: !m.world.boxBlocked(b.x, b.y, b.z, b.hw, 1.75) }; });
+    check(back.ko && back.back, 'falling into the void works even if the first message is lost');
+    check(/^0 /.test(back.hp), 'health shows 0 while you are knocked out (' + back.hp + ')');
+    check(back.free, 'you never come back inside a block');
+    // Out of the match: your old body must not fall forever, or the sunlight follows it.
+    const deep = await ev(async () => { const m = BB.game.match; m.players[0].alive = false; m.players[0].out = true; m.player.frozen = true; m.player.teleport(0, -300, 0); await new Promise(r => setTimeout(r, 400)); return Math.abs(m.sky.sun.target.position.y); });
+    check(deep < 60, 'shadows stay on while you watch the rest of the match');
+    // Leaving twice, then several matches: no double trip, no growing memory.
+    const twice = await ev(async () => { const g = BB.game, L = g.lobby, real = L.resume; let n = 0; L.resume = function (o) { n++; return real.call(this, o); }; g.backToLobby({}); g.backToLobby({}); await new Promise(r => setTimeout(r, 1200)); L.resume = real; return n; });
+    check(twice === 1, 'clicking "Back to the lobby" twice goes back once');
+    await enterSolo(p); await p.setViewportSize({ width: 844, height: 390 }); await sleep(300);
+    const fit = await ev(() => { const m = BB.game.match; BB.hud.updateBeacons(Object.assign(Object.create(m), { players: [0, 1, 2, 3].map(slot => ({ ...m.players[0], slot })) })); return [[...document.querySelectorAll('.bcn')].pop().getBoundingClientRect().bottom, document.getElementById('vitals').getBoundingClientRect().top, document.getElementById('net').textContent]; });
+    check(fit[0] <= fit[1], 'on a sideways phone all four player cards fit above the health bar'); check(/ 1 window /.test(fit[2]), 'the window count is right during a match (' + fit[2] + ')');
+    await p.setViewportSize({ width: 900, height: 600 }); await ev(() => BB.game.backToLobby({})); await sleep(900);
+    const mem = []; for (let i = 0; i < 3; i++) { await enterSolo(p); await sleep(300); await ev(() => BB.game.backToLobby({})); await sleep(900); mem.push(await ev(() => BB.game.renderer.info.memory.textures)); }
+    check(mem[2] <= mem[0], 'graphics memory does not grow with every match ' + mem);
+    check(!errors.length, 'no errors ' + [...new Set(errors)].slice(0, 5).join(' | '));
+  },
+
+  // Players leave at bad moments (normal version, 5 windows).
+  async leavers(b) {
+    const ctx = await b.newContext({ viewport: { width: 700, height: 500 } }), errors = [], pages = [];
+    const all = (list, fn, a) => Promise.all(list.map(p => p.evaluate(fn, a)));
+    for (let i = 0; i < 5; i++) {
+      const p = await ctx.newPage(); pages.push(p); p.on('pageerror', e => errors.push(e.message));
+      await p.goto(process.env.SITE + 'index.html'); await p.fill('#name', 'Player_' + i); await p.click('#go'); await p.waitForFunction(() => window.BB && BB.game); await p.evaluate(() => BB.hud.help(false));
+    }
+    for (const p of pages.slice(0, 4)) { await p.evaluate(() => BB.game.lobby.joinQueue()); await sleep(60); }
+    await until(async () => (await all(pages.slice(0, 4), () => !!BB.game.lobby.pending)).every(Boolean));
+    const hosts = await all(pages, () => !!BB.game.host), first = pages[hosts.indexOf(true)], rest = pages.filter(p => p !== first);
+    await first.close();      // the host closes the game during the countdown
+    await rest[3].evaluate(() => BB.game.lobby.joinQueue());
+    check(await until(async () => (await all(rest, () => !!(BB.game.match && BB.game.match.started))).every(Boolean), 62000), 'the host leaves during the countdown: the others are not stuck, and a new match starts');
+    // Now the new host leaves in the middle of the match, and one player had already heard more than the next host.
+    const h2 = (await all(rest, () => !!BB.game.host)).indexOf(true); if (h2 < 0) return;
+    const three = rest.filter((_, i) => i !== h2); await sleep(1500);
+    await three[2].evaluate(() => { BB.game.match.nextSeq += 6; });
+    await rest[h2].close();
+    check(await until(async () => (await all(three, () => !!BB.game.host)).some(Boolean), 12000), 'the host leaves during the match: somebody else takes over');
+    await sleep(700);
+    const log = await three[0].evaluate(() => { const m = BB.game.match, i = m.map.islands[m.mySlot]; let l; m.world.forEach((x, y, z, id) => { if (id === BB.B.LOG && !l && Math.hypot(x - i.cx, z - i.cz) < i.R) l = [x, y, z]; }); const P = m.player; P.frozen = true; P.teleport(l[0] + 1.6, l[1], l[2] + .5); P.yaw = -Math.PI / 2; return l; });
+    await sleep(300); await three[0].evaluate(l => BB.game.match.request('mine', ...l), log);
+    check(await until(async () => (await all(three, l => BB.game.match.world.get(...l) === 0, log)).every(Boolean), 5000), 'and all three still see the same world');
+    check(!errors.length, 'no errors ' + [...new Set(errors)].slice(0, 5).join(' | '));
+  },
 };
+
+// One window of the normal version, and a match with only you in it.
+async function solo(b) {
+  const ctx = await b.newContext({ viewport: { width: 900, height: 600 } }), p = await ctx.newPage(), errors = [];
+  p.on('pageerror', e => errors.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/pointer lock|favicon|404/i.test(m.text())) errors.push(m.text()); });
+  await p.goto(process.env.SITE + 'index.html'); await p.fill('#name', 'Tester'); await p.click('#go');
+  await p.waitForFunction(() => window.BB && BB.game); await p.evaluate(() => BB.hud.help(false));
+  return { ctx, p, errors };
+}
+async function enterSolo(p) {
+  await p.evaluate(() => { const g = BB.game, me = BB.net.myPeer; g.prepareMatch({ id: 'solo' + BB.util.id(8), practice: true, seed: 12345, host: me, players: [{ peer: me, slot: 0, name: 'Tester', color: '#3a7bd5', body: 'blocky' }] }, true); g.enterMatch(); });
+  await p.waitForFunction(() => BB.game.match && BB.game.match.started && BB.game.match.players[0].alive, null, { timeout: 15000 });
+}
 
 async function startMatch(b) {
   const all = ['a', 'c', 'd', 'e'], t = await table(b, all, { size: { width: 1200, height: 800 } });

@@ -17,7 +17,7 @@
       this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-      this.camera = new THREE.PerspectiveCamera(62, 1, 0.1, 2200);
+      this.camera = new THREE.PerspectiveCamera(BB.CONFIG.FOV, 1, 0.1, 2200);
       this.input = new BB.Input(canvas);
       this.resize(); addEventListener('resize', () => this.resize());
       BB.hud.init();
@@ -38,6 +38,7 @@
 
     resize() {
       const w = innerWidth, h = innerHeight;
+      if (!w || !h) return;   // the window is hidden
       this.renderer.setSize(w, h, false);
       this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     }
@@ -46,19 +47,23 @@
     prepareMatch(info, isHost) {
       this.matchInfo = info; this.matchRoom = null;
       BB.net.joinMatchRoom('m-' + info.id).then(room => {
+        if (this.matchInfo !== info) { room.leave().catch(() => {}); return; }   // no longer needed
         this.matchRoom = room;
         if (isHost) this.host = new BB.Host(room, info);
         room.presence({ n: this.profile.name, ch: BB.net.canHost ? 1 : 0, rq: [] });
       }).catch(err => {
         console.error(err);
+        if (this.matchInfo !== info) return;
+        this.matchInfo = null;
         BB.hud.toast('Could not join the match room');
         this.lobby.cancelPending(true);
       });
     }
 
     // The countdown hit zero: teleport into the match.
-    enterMatch() {
-      if (!this.matchRoom) { setTimeout(() => this.enterMatch(), 300); return; }
+    enterMatch(info = this.matchInfo) {
+      if (!info || this.matchInfo !== info) return;   // that match was called off
+      if (!this.matchRoom) { setTimeout(() => this.enterMatch(info), 300); return; }
       BB.hud.whiteout(true);
       setTimeout(() => {
         this.lobby.pause();
@@ -71,12 +76,15 @@
 
     // Back to the lobby after a match (or after leaving as a spectator).
     backToLobby(opts) {
+      if (this.leaving) return;   // already on the way
+      this.leaving = true;
       BB.hud.whiteout(true);
       BB.audio.play('teleport');
       setTimeout(() => {
         if (this.match) { this.match.closeShop(); this.match.dispose(); this.match = null; }
         if (this.host) { this.host.stop(); this.host = null; }
         if (this.matchRoom) { this.matchRoom.leave().catch(() => {}); this.matchRoom = null; }
+        this.matchInfo = null; this.leaving = false;
         this.input.mining = false; this.input.enabled = true;   // the mouse stays captured
         BB.hud.showLobby();
         this.current = this.lobby;
@@ -132,6 +140,7 @@
       await BB.net.connect();
       try { BB.game = new BB.Game(profile); } catch (err) {
         console.error(err);
+        if (document.pointerLockElement) document.exitPointerLock();   // give the mouse back
         $('go').disabled = false; $('go').textContent = 'Try again';
         $('titleNote').textContent = 'The 3D view could not start. Close other tabs or try another browser.';
         return;

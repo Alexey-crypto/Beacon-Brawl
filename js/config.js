@@ -57,6 +57,7 @@ BB.CONFIG = {
   CROUCH_HEIGHT: 1.4,
   CROUCH_SPEED: 0.35,          // crouch-walking is this much of your normal speed
   SPRINT_SPEED: 1.4,           // sprinting is this much of your normal speed
+  FOV: 62,                     // how wide the camera sees (degrees)
   SPRINT_FOV: 8,               // the view widens by this many degrees while sprinting
   // Water: you float, sink slowly, and everything is slower and heavier.
   WATER: {

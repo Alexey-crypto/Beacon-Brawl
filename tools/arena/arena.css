@@ -8,3 +8,4 @@ body[data-scene=match] #practiceBtn{top:10px}
 @media(max-width:720px){.art{max-height:25vh}}
 @media(max-width:600px){#practiceBtn{font-size:14px;padding:0 12px}
   body[data-scene=match] #practiceBtn{left:130px;transform:none}}
+@media(max-height:480px){body.touch #feed{top:60px}}

@@ -116,6 +116,9 @@
     }
   }
   addEventListener('pagehide', () => { for (const r of BB.net._locals) r.leave(); });
+  // Coming back with the browser's Back button can show the old page again,
+  // which has already left its rooms. Start fresh.
+  addEventListener('pageshow', e => { if (e.persisted && BB.game) location.reload(); });
 
   BB.net = {
     mode: 'offline',      // 'online' | 'local' | 'offline'
@@ -141,6 +144,9 @@
           const stop = room.onPeers(ch => { const me = ch.peers.find(p => p.sameTab); if (me) { this.myPeer = me.peer; stop(); res(); } });
           setTimeout(res, 4000);
         });
+        // Remember when the connection drops (see Match.onPeers).
+        let wasUp = false;
+        if (room.onConnection) room.onConnection(up => { if (wasUp && !up) this.droppedAt = performance.now(); wasUp = up; });
         // Can I send messages? (Hosting a match needs it.)
         try { await room.emit('ping', {}); this.canHost = true; } catch (e) { this.canHost = false; }
       } else if (typeof BroadcastChannel === 'function') {

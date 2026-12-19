@@ -116,6 +116,7 @@
       this.started = false; this.over = false; this.voidSent = false; this.deadUntil = 0; this.returnAt = 0;
       this.shopOpen = false;
       this.hostPeer = info.host;
+      this.madeAt = performance.now();
 
       this.unsubs = [
         room.on('ev', m => { if (this.fromHost(m.peer)) this.onBatch(m.data); }),
@@ -142,7 +143,9 @@
       if (this.mySlot < 0) return;
       this.rq.push([++this.reqSeq, type, ...args]);
       if (this.rq.length > 16) this.rq.shift();
-      this.room.presence({ rq: this.rq });
+      // Send where I stand and what I hold along with it, so the host judges
+      // the request from this moment and not from a moment ago.
+      this.room.presence({ rq: this.rq, p: this.posArr(), h: this.held() });
     }
 
     // ---- events from the host ----------------------------------------------------
@@ -165,7 +168,10 @@
     }
     onBatch(d) {
       if (!d || typeof d.s !== 'number' || !Array.isArray(d.e)) return;
-      if (d.j && d.s > this.nextSeq) this.nextSeq = d.s;          // host changed and cannot resend older events
+      if (d.j && d.s > this.nextSeq) {          // host changed and cannot resend older events
+        this.nextSeq = d.s;
+        for (const s of this.buffer.keys()) if (s < d.s) this.buffer.delete(s);
+      }
       d.e.forEach((ev, i) => { const s = d.s + i; if (s >= this.nextSeq) this.buffer.set(s, ev); });
       while (this.buffer.has(this.nextSeq)) {
         const ev = this.buffer.get(this.nextSeq); this.buffer.delete(this.nextSeq); this.nextSeq++;
@@ -187,7 +193,7 @@
           const before = this.world.get(x, y, z);
           this.world.set(x, y, z, id);
           this.pending.delete(BB.util.key(x, y, z));
-          if (this.started) {
+          if (this.started && before !== id) {
             // What happened to the block decides the sound; further away is quieter.
             const A = BB.audio, cx = x + 0.5, cy = y + 0.5, cz = z + 0.5;
             if (!id) A.at(before === B.LIGHT ? 'fade' : 'break', cx, cy, cz, before);
@@ -230,7 +236,8 @@
         }
         case 'ko': {
           const [, s, by, out, cause] = ev, p = this.players[s]; if (!p) break;
-          p.alive = false; p.out = !!out;
+          p.alive = false; p.out = !!out; p.hp = 0;
+          if (s === me) BB.hud.updateHealth(this);
           const who = nameOf(s);
           let text = cause === 'left' ? who + ' left the match' : by >= 0 ? nameOf(by) + ' knocked out ' + who : cause === 'void' ? who + ' fell into the void' : who + ' was knocked out';
           if (out && cause !== 'left') text += ' — eliminated';
@@ -252,7 +259,10 @@
           const isl = this.map.islands[ev[1]];
           p.target = [isl.spawn[0], isl.spawn[1], isl.spawn[2], isl.faceYaw]; p.av.position.set(...isl.spawn);
           if (ev[1] === me) {
-            this.player.teleport(isl.spawn[0], isl.spawn[1], isl.spawn[2], isl.faceYaw);
+            // Somebody built on your spawn? Then you appear on top of it, never inside.
+            let y = isl.spawn[1];
+            while (y < 40 && this.world.boxBlocked(isl.spawn[0], y, isl.spawn[2], 0.3, C.STAND_HEIGHT)) y++;
+            this.player.teleport(isl.spawn[0], y, isl.spawn[2], isl.faceYaw);
             this.player.frozen = false; this.voidSent = false; this.deadUntil = 0;
             BB.audio.play('respawn');
             BB.hud.banner(null); BB.hud.updateHealth(this);
@@ -271,6 +281,7 @@
             BB.hud.feed(team(s).name + ' Beacon was broken' + (by >= 0 ? ' by ' + nameOf(by) : '') + '!', team(s).css);
             BB.audio.play('broken');
             if (s === me) BB.hud.banner('Your Beacon is broken!', 'No more respawns. Stay on your feet.', 3500);
+            if (s === me && this.shopOpen) BB.hud.renderShop(this);   // no more shields for sale
           } else if (by >= 0 && s === me) { BB.hud.alertBeacon(); BB.audio.play('beacon'); }
           else if (by >= 0 && by === me) BB.audio.play('beacon');
           BB.hud.updateBeacons(this);
@@ -296,6 +307,13 @@
           BB.audio.play('cancel');
           this.returnAt = performance.now() + 3000; this.requeue = true;
           break;
+        // After a change of host: is this player in the game right now?
+        case 'st': {
+          const p = this.players[ev[1]]; if (!p) break;
+          if (ev[2] && !p.alive) this.apply(['spawn', ev[1]]);
+          else if ((!ev[2] && p.alive) || (ev[3] && !p.out)) this.apply(['ko', ev[1], -1, ev[3], 'sync']);
+          break;
+        }
         case 'host': if (this.players.some(p => p.peer === ev[1])) this.hostPeer = ev[1]; BB.hud.feed('A new player is hosting the match', '#9a98c8'); BB.audio.play('notify'); break;
       }
     }
@@ -329,6 +347,13 @@
 
     // If the host closed the game, the next player in line takes over hosting.
     checkHost(now) {
+      // The match never started, because the host left during the countdown.
+      // Nobody can take over yet, so go back and queue again.
+      if (!this.started && !this.over) {
+        this.noHost = this.present && !this.present.has(this.hostPeer) ? (this.noHost || 0) + 1 : 0;
+        if (this.noHost >= 4 || now - this.madeAt > 25000) this.apply(['cancel']);
+        return;
+      }
       if (!this.hostGone || now - this.hostGone < 4000 || this.game.host) return;
       const peers = this.room.peers();
       const next = this.players.find(p => !p.out && p.peer !== this.hostPeer && peers.some(q => q.peer === p.peer && q.presence && q.presence.ch));
@@ -373,7 +398,7 @@
       return Math.hypot(b.x - s[0], b.z - s[2]) <= C.SHOP_RANGE;
     }
     openShop() { this.shopOpen = true; this.game.input.release(); this.game.input.enabled = false; BB.hud.openShop(this); BB.audio.play('open'); }
-    closeShop() { if (!this.shopOpen) return; this.shopOpen = false; this.game.input.enabled = true; BB.hud.closeShop(); BB.audio.play('close'); if (!this.over) this.game.input.capture(); }
+    closeShop() { if (!this.shopOpen) return; this.shopOpen = false; this.game.input.enabled = true; BB.hud.closeShop(); BB.audio.play('close'); if (!this.over && !this.game.input.menuOpen()) this.game.input.capture(); }
     buy(id) { this.request('buy', id); }
 
     // ---- every frame ---------------------------------------------------------------
@@ -383,12 +408,13 @@
 
       // Hotbar choice.
       for (let i = 1; i <= 9; i++) if (inp.took('key:' + i)) this.slot = i - 1;
-      if (inp.wheel && (inp.locked || inp.touch || inp.keys.shift)) { this.slot = (this.slot + inp.wheel + 9) % 9; inp.wheel = 0; }
+      if (inp.wheel && (inp.locked || inp.touch || inp.keys.shift)) { this.slot = ((this.slot + inp.wheel) % 9 + 9) % 9; inp.wheel = 0; }
       if (inp.took('key:q') || inp.took('shape')) { if (this.slot === 3) this.shapeIdx = (this.shapeIdx + 1) % BB.PLACE_SHAPES.length; this.slot = 3; }
       if (inp.took('next')) this.slot = (this.slot + 1) % 9;
       if (this.slot !== this.slotBefore || this.shapeIdx !== this.shapeBefore) {
         if (this.slotBefore !== undefined) BB.audio.play(this.shapeIdx !== this.shapeBefore ? 'shape' : 'select');
         this.slotBefore = this.slot; this.shapeBefore = this.shapeIdx;
+        BB.hud.updateInventory(this);   // the Blocks slot shows the chosen shape
       }
       const held = this.held();
 
@@ -398,14 +424,19 @@
 
       // Move.
       P.update(dt, inp, held, r => this.has(r));
-      if (alive && !this.voidSent && P.box.y < C.VOID_Y) { this.voidSent = true; P.frozen = true; this.request('void'); BB.audio.play('fall'); }
+      if (alive && P.box.y < C.VOID_Y && (!this.voidSent || now - this.voidAt > 2000)) {
+        if (!this.voidSent) BB.audio.play('fall');
+        this.voidSent = true; this.voidAt = now; P.frozen = true; this.request('void');   // asked again if the host missed it
+      }
+      if (P.box.y < -200) { P.box.y = -200; P.vel.y = 0; }   // deep enough: stop falling
 
       // Powers and light bridge.
-      if (alive && (inp.took('key:f') || inp.took('power'))) {
+      const free = alive && inp.enabled;   // not while the shop is open
+      if (free && (inp.took('key:f') || inp.took('power'))) {
         if (held === 'cu' && this.has('cu')) { if (P.tryBurst(now)) { BB.audio.play('power'); BB.hud.toast('Copper speed burst!'); } else { BB.hud.toast('Speed burst is recharging'); BB.audio.play('recharge'); } }
         else { BB.hud.toast(BB.hud.powerHint(held)); BB.audio.play('deny'); }
       }
-      if (alive && (inp.took('key:b') || inp.took('bridge'))) {
+      if (free && (inp.took('key:b') || inp.took('bridge'))) {
         if (this.has('cr') || this.has('lum')) {
           const fx = -Math.sin(P.camYaw), fz = -Math.cos(P.camYaw);
           this.request('bridge', +fx.toFixed(2), +fz.toFixed(2));
@@ -437,6 +468,7 @@
         } else {
           const k = BB.util.key(target.x, target.y, target.z), def = BB.BLOCKS[target.id];
           if (!def.mine) {   // you swing at it, but it does not break
+            this.mineP = 0; this.mineT = null;
             swinging = (now % 400) < 200;
             if (now >= this.nextSwing) { this.nextSwing = now + 400; BB.audio.play('clunk'); }
           }
@@ -447,7 +479,7 @@
             if (Math.floor(this.mineP * 5) !== Math.floor((this.mineP - dt / time) * 5)) BB.audio.play('tick', 1, target.id);
             swinging = (now % 400) < 200;
             if (this.mineP >= 1) { this.request('mine', target.x, target.y, target.z); this.pending.set(k, now); this.mineP = 0; this.mineT = null; }
-          }
+          } else { this.mineP = 0; this.mineT = null; }   // already asked for this one
         }
       } else { this.mineP = 0; this.mineT = null; }
       // Show cracks that grow as the block gets closer to breaking.
@@ -458,7 +490,7 @@
         if (this.cracks.material.map !== this.crackTex[step]) { this.cracks.material.map = this.crackTex[step]; this.cracks.material.needsUpdate = true; }
       }
 
-      if (alive && (inp.took('place') || inp.took('key:g'))) {
+      if (free && (inp.took('place') || inp.took('key:g'))) {
         if (held !== 'block') { BB.hud.toast('Pick the Blocks slot (4) to build'); BB.audio.play('deny'); }
         else if (target && target.kind === 'block') {
           const x = target.x + target.nx, y = target.y + target.ny, z = target.z + target.nz;
@@ -466,7 +498,7 @@
           const inv = this.myInv();
           if (!inv.blocks[shape.id]) { BB.hud.toast('No ' + shape.name.toLowerCase() + ' blocks left. Buy more at your shop.'); BB.audio.play('deny'); }
           else if (!(x + 1 > P.box.x - 0.3 && x < P.box.x + 0.3 && y + 1 > P.box.y && y < P.box.y + 1.75 && z + 1 > P.box.z - 0.3 && z < P.box.z + 0.3)) {
-            const id = shape.id === 'ramp' ? BB.rampFor(Math.sin(P.yaw), Math.cos(P.yaw)) : shape.block;
+            const id = shape.id === 'ramp' ? BB.rampFor(-Math.sin(P.camYaw), -Math.cos(P.camYaw)) : shape.block;
             this.request('place', x, y, z, id);
             swinging = true;
           }
@@ -503,7 +535,7 @@
             p.flagsBefore = p.flags;
           }
         }
-        if (p.av.userData.hurt > 0) { p.av.userData.hurt -= dt; p.av.userData.body.position.y = Math.sin(p.av.userData.hurt * 40) * 0.05; }
+        if (p.av.userData.hurt > 0) { const h = p.av.userData.hurt = Math.max(0, p.av.userData.hurt - dt); p.av.userData.body.position.y = Math.sin(h * 40) * 0.05; }
       }
 
       // Camera: behind you while alive; slowly circling the map while out.
@@ -517,7 +549,8 @@
 
       for (const bv of this.beaconViews) bv.update(dt);
       this.midCrystal.rotation.y += dt * 0.8; this.midCrystal.position.y = 4.2 + Math.sin(performance.now() / 600) * 0.25;
-      this.sky.update(this.game.camera, new THREE.Vector3(P.box.x, P.box.y, P.box.z));
+      // The sun's shadows follow you, or the middle of the map while you watch.
+      this.sky.update(this.game.camera, out || this.over ? new THREE.Vector3(0, 0, 0) : new THREE.Vector3(P.box.x, P.box.y, P.box.z));
       // Sounds: where your ears are, nature around you, your heartbeat when
       // you are nearly knocked out, and music that gets more exciting when
       // only two players are left.
@@ -538,6 +571,8 @@
       clearInterval(this.hostTimer);
       for (const u of this.unsubs) try { u(); } catch (_) {}
       this.view.dispose();
+      for (const t of this.crackTex) t.dispose();
+      if (this.sky.sun.shadow.map) this.sky.sun.shadow.map.dispose();
       this.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (BB._water && m === BB._water.mat) return; if (m.map && m.map !== BB._atlas.map) m.map.dispose(); m.dispose(); }); });
     }
   };
