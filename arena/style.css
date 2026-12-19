@@ -1,0 +1,155 @@
+/* Red Hat Display and Red Hat Text, SIL Open Font License 1.1 (see LICENSES.txt) */
+@font-face{font-family:"Red Hat Display";font-weight:300 900;font-display:swap;src:url("red-hat-display.woff2") format("woff2")}
+@font-face{font-family:"Red Hat Text";font-weight:300 700;font-display:swap;src:url("red-hat-text.woff2") format("woff2")}
+/* VOICE: a game's own front door and HUD: confident, playful, readable mid-fight
+   IDEA: islands floating in a starry void, lit by Beacon beams
+   PICTURE: the live 3D world fills the screen; the title card floats over the void
+   COLOUR and TYPE: void navy #0c0a1d, Lumite teal #4ff0dc accent, team colours; Red Hat Display + Red Hat Text
+   LAYOUT: full-screen canvas, HUD pinned to corners, hotbar bottom centre, touch buttons bottom right */
+:root{color-scheme:dark;--bg:#0c0a1d;--ink:#eef0ff;--quiet:#a8a6d8;--accent:#4ff0dc;--panel:rgba(12,10,32,.78);--line:#2e2858}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.45 "Red Hat Text",system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit}
+[hidden]{display:none!important}
+#game{position:fixed;inset:0;width:100vw;height:100vh;display:block;touch-action:none;outline:none}
+h1,h2,h3{font-family:"Red Hat Display",system-ui,sans-serif;margin:0}
+
+/* ---------- title screen ---------- */
+#title{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:16px;overflow:auto;
+  background:radial-gradient(1200px 600px at 70% 20%,#2a2160 0%,transparent 60%),radial-gradient(900px 500px at 10% 90%,#14304a 0%,transparent 60%),var(--bg)}
+#stars{position:fixed;inset:0;pointer-events:none}
+.card{position:relative;width:min(980px,100%);display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(16px,3vw,40px);align-items:center}
+.art{position:relative;aspect-ratio:1/1;max-height:70vh}
+.art svg{width:100%;height:100%;display:block}
+.form{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:clamp(18px,3vw,30px);backdrop-filter:blur(6px)}
+.logo{font:900 clamp(38px,6vw,56px)/1 "Red Hat Display",sans-serif;letter-spacing:-.5px}
+.logo span{color:var(--accent)}
+.tag{color:var(--quiet);margin:8px 0 20px}
+label.f{display:block;font-weight:500;margin:14px 0 6px;font-size:14px;color:var(--quiet)}
+#name{width:100%;min-height:46px;border-radius:10px;border:1px solid var(--line);background:#141032;color:var(--ink);padding:0 14px;font:500 17px "Red Hat Text",sans-serif;-webkit-user-select:text;user-select:text}
+#name:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.err{color:#ff8a8a;font-size:14px;margin:6px 0 0}
+.bodies{display:flex;gap:10px}
+.bodies label{flex:1;display:flex;align-items:center;gap:8px;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:#141032;cursor:pointer}
+.bodies input{accent-color:var(--accent)}
+#swatches{display:flex;flex-wrap:wrap;gap:8px}
+.sw{width:36px;height:36px;border-radius:50%;border:3px solid transparent;cursor:pointer}
+.sw.on{border-color:#fff;box-shadow:0 0 0 2px var(--accent)}
+#go{margin-top:22px;width:100%;min-height:52px;border:0;border-radius:12px;background:var(--accent);color:#06221f;font:700 18px "Red Hat Display",sans-serif;cursor:pointer}
+#go:disabled{opacity:.6}
+#titleNote{color:var(--quiet);font-size:13px;margin:12px 0 0}
+@media(max-width:720px){.card{grid-template-columns:1fr}.art{max-height:32vh;margin:0 auto;width:min(320px,80vw)}}
+
+/* ---------- HUD ---------- */
+#hud{position:fixed;inset:0;pointer-events:none;z-index:5}
+#hud button,#hud .slot{pointer-events:auto}
+.pill{position:absolute;padding:6px 11px;border-radius:9px;background:var(--panel);font-size:13px;border:1px solid var(--line)}
+#clock{top:12px;left:12px}
+#net{top:12px;left:50%;transform:translateX(-50%);color:var(--quiet)}
+body[data-scene=match] #net{top:auto;bottom:12px;left:12px;transform:none}
+#helpBtn{position:absolute;top:10px;right:12px;width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--panel);font-weight:700;cursor:pointer}
+#musicBtn{position:absolute;top:10px;right:60px;width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--panel);font-weight:700;cursor:pointer}
+#musicBtn.off{opacity:.45;text-decoration:line-through}
+#beacons{position:absolute;top:50px;left:12px;display:grid;gap:6px;width:200px}
+.bcn{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--t);border-radius:9px;padding:6px 9px;font-size:13px}
+.bcn.me{border-color:var(--t)}
+.bcn.out{opacity:.45}
+.bcn.alert{animation:alert .5s 3}
+@keyframes alert{50%{background:rgba(255,80,80,.45)}}
+.bn{display:flex;align-items:center;gap:6px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bn i{width:10px;height:10px;border-radius:2px;background:var(--t);box-shadow:0 0 8px var(--t);flex:none}
+.bar{position:relative;height:6px;border-radius:3px;background:#2a2550;margin:5px 0 3px;overflow:visible}
+.bar div{height:100%;border-radius:3px;background:var(--t)}
+.bar .sh{position:absolute;right:0;top:-15px;font-size:11px;color:#8fd8ff}
+.bs{color:var(--quiet);font-size:12px}
+#feed{position:absolute;top:60px;right:12px;width:min(340px,60vw);display:grid;gap:5px}
+#feed div{background:var(--panel);border-left:3px solid var(--accent);border-radius:7px;padding:5px 9px;font-size:13px;transition:opacity 1s}
+#feed div.old{opacity:.35}
+#cross{position:absolute;left:50%;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px}
+#cross::before,#cross::after{content:"";position:absolute;background:#fff;box-shadow:0 0 2px #000}
+#cross::before{left:8px;top:0;width:2px;height:18px}#cross::after{top:8px;left:0;height:2px;width:18px}
+#prompt{position:absolute;left:50%;top:calc(50% + 46px);transform:translateX(-50%);background:var(--panel);border-radius:9px;padding:7px 12px;font-size:14px;white-space:nowrap}
+#toast{position:absolute;left:50%;top:22%;transform:translateX(-50%);background:var(--panel);border:1px solid var(--accent);border-radius:10px;padding:9px 14px;font-weight:500;max-width:min(560px,90vw);text-align:center}
+#banner{position:absolute;left:50%;top:30%;transform:translate(-50%,-50%);text-align:center;padding:18px 28px;border-radius:16px;background:rgba(12,10,32,.6);max-width:92vw}
+#bannerTitle{font:900 clamp(32px,6vw,52px)/1.05 "Red Hat Display",sans-serif;text-shadow:0 2px 18px rgba(79,240,220,.45)}
+#bannerSub{color:var(--quiet);margin:8px 0 0}
+#toLobby{margin-top:14px;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-weight:700;cursor:pointer;pointer-events:auto}
+#queue{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--accent);border-radius:12px;padding:8px 8px 8px 16px;max-width:94vw}
+#queue button{min-height:40px;padding:0 14px;border-radius:9px;border:1px solid var(--line);background:#1b1738;cursor:pointer}
+#bottom{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:grid;justify-items:center;gap:6px;width:min(620px,96vw)}
+body[data-scene=lobby] #bottom,body[data-scene=lobby] #beacons{display:none}
+/* No mouse cursor over the game itself while playing (the crosshair shows where you aim); it comes back in menus */
+body[data-scene] #game{cursor:none}
+body.menu #game{cursor:auto}
+#vitals{display:flex;align-items:center;gap:10px;width:100%;font-size:13px}
+#hp{flex:1;height:12px;border-radius:6px;background:#2a2550;overflow:hidden;border:1px solid #000}
+#hpFill{height:100%;width:100%;background:#5adf7a;transition:width .2s}
+#hpText{min-width:62px;text-align:right}
+#armor{font-weight:700;white-space:nowrap}
+#res{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 12px;font-size:12px;color:var(--quiet)}
+#res i,#shopRes i,.cost i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px}
+#res b{color:var(--ink)}
+#hotbar{display:flex;gap:4px}
+.slot{position:relative;width:clamp(38px,9vw,56px);height:clamp(38px,9vw,56px);border-radius:4px;border:2px solid rgba(255,255,255,.22);background:rgba(0,0,0,.45);display:grid;place-items:center;cursor:pointer;padding:0;color:#fff}
+.slot.on{border-color:#fff;background:rgba(255,255,255,.14)}
+.slot .k{position:absolute;top:1px;left:4px;font-size:10px;color:rgba(255,255,255,.6)}
+.slot .n{position:absolute;bottom:1px;right:4px;font-size:11px;font-weight:700}
+.slot .ic{width:60%;height:60%;display:grid;place-items:center}
+.slot .ic svg,.slot .ic img{width:100%;height:100%;image-rendering:pixelated}
+.slot .ic i{width:70%;height:70%;border-radius:2px;transform:rotate(45deg)}
+#tip,#power{font-size:12px;color:#e6e4ff;text-align:center;background:var(--panel);border-radius:7px;padding:2px 9px}
+#tip:empty,#power:empty{display:none}
+#vitals,#res{background:var(--panel);border-radius:9px;padding:4px 10px}
+#res{color:#c8c6ee}
+#hurt{position:fixed;inset:0;pointer-events:none;background:radial-gradient(transparent 40%,rgba(255,40,40,.55));opacity:0;z-index:6}
+#hurt.go{animation:hurt .45s}
+@keyframes hurt{0%{opacity:1}100%{opacity:0}}
+#whiteout{position:fixed;inset:0;background:#e6fffb;opacity:0;pointer-events:none;transition:opacity .4s;z-index:30}
+#whiteout.on{opacity:1}
+
+/* ---------- panels: shop and help ---------- */
+.panel{position:fixed;inset:0;z-index:12;display:grid;place-items:center;background:rgba(6,5,16,.55);padding:12px}
+.panel>div{width:min(760px,100%);max-height:92vh;overflow:auto;background:#120e2c;border:1px solid var(--line);border-radius:16px;padding:20px}
+.ph{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
+.ph h2{font-size:28px}
+.x{min-height:44px;min-width:44px;border-radius:10px;border:1px solid var(--line);background:#1b1738;cursor:pointer;padding:0 14px}
+#shopRes{display:flex;flex-wrap:wrap;gap:12px;color:var(--quiet);font-size:14px}
+#shopBody h3{font-size:16px;color:var(--accent);margin:16px 0 8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px}
+.item{display:grid;gap:3px;text-align:left;padding:10px 12px;min-height:84px;border-radius:11px;border:1px solid var(--line);background:#1b1738;cursor:pointer}
+.item:hover:not(:disabled){border-color:var(--accent)}
+.item:disabled{opacity:.5;cursor:default}
+.item small{color:var(--quiet);font-size:12px}
+.item span{font-size:13px}
+.cost.short{color:#ff8a8a}
+#help ul{padding-left:20px;margin:8px 0}
+#help li{margin:4px 0}
+#help kbd{background:#2a2550;border-radius:5px;padding:1px 7px;font:500 13px "Red Hat Text",sans-serif;border:1px solid #3a3470}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:4px 24px}
+
+/* ---------- touch controls ---------- */
+#touchpad{position:absolute;right:12px;bottom:110px;display:none;grid-template-columns:repeat(3,64px);gap:8px;pointer-events:none}
+body.touch #touchpad{display:grid}
+#touchpad button{pointer-events:auto;width:64px;height:64px;border-radius:50%;border:1px solid var(--line);background:rgba(20,16,50,.7);font-size:12px;font-weight:700}
+#touchpad .big{background:rgba(79,240,220,.85);color:#06221f}
+#touchpad button.on{background:rgba(255,210,58,.85);color:#2a1e00}
+#underwater{position:fixed;inset:0;pointer-events:none;background:linear-gradient(rgba(40,120,220,.38),rgba(10,40,120,.55));opacity:0;transition:opacity .15s}
+body.underwater #underwater{opacity:1}
+body[data-scene=lobby] #touchpad .m{visibility:hidden}
+#stick{position:fixed;width:120px;height:120px;border-radius:50%;border:2px solid rgba(255,255,255,.3);background:rgba(20,16,50,.35);z-index:6;pointer-events:none}
+#knob{position:absolute;left:35px;top:35px;width:50px;height:50px;border-radius:50%;background:rgba(79,240,220,.7)}
+@media(max-width:600px){#beacons{width:140px;top:46px}.bcn{padding:3px 7px;font-size:12px}.bar{margin:3px 0 1px}
+  #feed{top:56px;right:8px;width:calc(100vw - 162px)}#feed div{font-size:12px}#net{display:none}
+  #touchpad{bottom:196px;right:8px;grid-template-columns:repeat(3,54px);gap:6px}#touchpad button{width:54px;height:54px;font-size:11px}
+  #res{font-size:11px;gap:2px 8px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ---------- only in the IU Arena version ---------- */
+.nameRow{display:flex;gap:8px}
+.nameRow input{flex:1}
+#newName{min-height:46px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:#1b1738;font-weight:500;cursor:pointer;white-space:nowrap}
+#practiceBtn{position:absolute;top:58px;left:50%;transform:translateX(-50%);min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--accent);background:var(--panel);font-weight:700;cursor:pointer;white-space:nowrap}
+body[data-scene=match] #practiceBtn{top:10px}
+@media(max-width:720px){.art{max-height:25vh}}
+@media(max-width:600px){#practiceBtn{font-size:14px;padding:0 12px}
+  body[data-scene=match] #practiceBtn{left:130px;transform:none}}

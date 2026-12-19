@@ -34,6 +34,39 @@ It runs as a Claude artifact, and everyone who has the page open at the same mom
 - People must be signed in and invited to the artifact. Public-link visitors cannot connect to the live room.
 - At least one player in each match must be allowed to **send** messages (Contributor access or higher), because that player runs the match as its host. The game picks that player automatically.
 
+## The IU Arena version
+
+`arena/index.html` is a second build of the **same game** for [IU Arena](https://iuarena.org). It has everything inside the `arena/` folder and loads nothing from other sites. Do not edit the files in `arena/`: change the normal game, then build again.
+
+```bash
+python3 tools/arena/build.py
+```
+
+What is different there:
+
+- **Names** are picked from a ready-made list ("New name" button), because children see each other's names.
+- **Practice alone** (P, or the button in the lobby): your own island without opponents, while you wait. A real match still needs 4 players and there are no bots.
+- **Online play** goes through Arena's room (up to 8 players). If your connection drops for a moment, you come back into the match.
+- **Progress** (trophies, visits, look, view, music) is saved in Arena under `progress.v1`.
+
+Good to know: one player's browser still runs each match and checks every request, so a cheating host is possible. Trophy counts are each player's own claim. Real protection needs match rules on a server.
+
+### Testing it
+
+First time only:
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install playwright && .venv/bin/playwright install --only-shell chromium
+```
+
+Every time (about a minute and a half):
+
+```bash
+.venv/bin/python tests/arena/run.py
+```
+
+The tests use a simulated Arena room, not the real one.
+
 ## Controls
 
 | Action | Desktop | Touch |
@@ -151,3 +184,6 @@ Everything is plain JavaScript in `js/`, loaded in order by `index.html`. Every 
 
 - `index.html`: the page, HUD and styles
 - `js/`: game code
+- `arena/`: the built IU Arena version (made by `tools/arena/build.py`)
+- `tools/arena/`: the Arena-only code and the build script
+- `tests/arena/`: checks for the Arena version

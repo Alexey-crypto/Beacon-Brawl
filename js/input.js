@@ -98,7 +98,7 @@ BB.Input = class {
     addEventListener('mousemove', e => {
       this.mouse.x = e.clientX; this.mouse.y = e.clientY; this.mouse.inside = true;
       if (this.locked) { this.lookDX += e.movementX; this.lookDY += e.movementY; }
-      else if (this.lockFailed && this.enabled && !rDrag) { this.lookDX += e.movementX || 0; this.lookDY += e.movementY || 0; }
+      else if (this.lockFailed && this.enabled && !rDrag && !this.menuOpen()) { this.lookDX += e.movementX || 0; this.lookDY += e.movementY || 0; }
       else if (rDrag) { const dx = e.clientX - rDrag.x, dy = e.clientY - rDrag.y; rDrag.moved += Math.abs(dx) + Math.abs(dy); rDrag.x = e.clientX; rDrag.y = e.clientY; this.lookDX += dx * 1.4; this.lookDY += dy * 1.4; }
     });
     document.addEventListener('mouseleave', () => { this.mouse.inside = false; });
@@ -165,12 +165,14 @@ BB.Input = class {
     this.pressed.clear(); this.lookDX = 0; this.lookDY = 0; this.wheel = 0;
     // Fallback look: the cursor resting near the left or right edge keeps turning you.
     const now = performance.now(), dt = Math.min(0.1, (now - this.lastEnd) / 1000); this.lastEnd = now;
-    if (this.lockFailed && !this.locked && this.enabled && this.mouse.inside && !this.touch) {
+    if (this.lockFailed && !this.locked && this.enabled && this.mouse.inside && !this.touch && !this.menuOpen()) {
       const edge = Math.max(40, innerWidth * 0.06), x = this.mouse.x;
       if (x < edge) this.lookDX = -380 * dt * (1 - x / edge);
       else if (x > innerWidth - edge) this.lookDX = 380 * dt * (1 - (innerWidth - x) / edge);
     }
   }
+  // While the help or shop is open, moving the mouse must not turn the camera.
+  menuOpen() { return document.body.classList.contains('menu'); }
   release() { if (document.pointerLockElement) document.exitPointerLock(); this.mining = false; }
   // Capture the mouse again (after closing the shop or the help screen).
   // Browsers only allow this right after a key press or click, so it may be

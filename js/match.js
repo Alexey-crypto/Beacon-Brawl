@@ -118,7 +118,7 @@
       this.hostPeer = info.host;
 
       this.unsubs = [
-        room.on('ev', m => this.onBatch(m.data)),
+        room.on('ev', m => { if (this.fromHost(m.peer)) this.onBatch(m.data); }),
         room.onPeers(ch => this.onPeers(ch)),
       ];
       // Checked on a timer (not every frame) so it also works in a background window.
@@ -146,6 +146,23 @@
     }
 
     // ---- events from the host ----------------------------------------------------
+    // Only the host may send results. If the host is gone, another player of
+    // this match may take over.
+    fromHost(peer) {
+      if (peer === this.hostPeer) return true;
+      if (!this.present || this.present.has(this.hostPeer) || !this.players.some(p => p.peer === peer)) return false;
+      this.hostPeer = peer;
+      return true;
+    }
+    // Item counts that arrive over the network: plain whole numbers only.
+    cleanInv(v) {
+      const inv = BB.emptyInv(), n = x => Math.max(0, Math.min(99999, Math.floor(Number(x)) || 0));
+      if (!v || typeof v !== 'object') return inv;
+      for (const r of BB.RESOURCES) inv[r.id] = n(v[r.id]);
+      for (const b in inv.blocks) inv.blocks[b] = n(v.blocks && v.blocks[b]);
+      for (const t of ['sword', 'pickaxe', 'push']) inv[t] = v[t] === true;
+      return inv;
+    }
     onBatch(d) {
       if (!d || typeof d.s !== 'number' || !Array.isArray(d.e)) return;
       if (d.j && d.s > this.nextSeq) this.nextSeq = d.s;          // host changed and cannot resend older events
@@ -183,6 +200,7 @@
         case 'inv': {
           const p = this.players[ev[1]]; if (!p) break;
           const had = p.inv;
+          ev = [ev[0], ev[1], this.cleanInv(ev[2]), C.ARMOR[ev[3]] ? ev[3] : 0];
           p.inv = ev[2]; p.armor = ev[3];
           if (ev[1] === me) {
             const more = r => (ev[2][r] || 0) > (had[r] || 0), less = r => (ev[2][r] || 0) < (had[r] || 0);
@@ -260,7 +278,7 @@
         }
         case 'start':
           this.started = true;
-          BB.hud.banner('Go!', 'Break the other Beacons. Last one standing wins.', 2200);
+          BB.hud.banner('Go!', this.info.practice ? 'Practice alone: mine, build, shop and cross to the other islands.' : 'Break the other Beacons. Last one standing wins.', this.info.practice ? 3500 : 2200);
           BB.audio.play('go');
           break;
         case 'win': {
@@ -278,7 +296,7 @@
           BB.audio.play('cancel');
           this.returnAt = performance.now() + 3000; this.requeue = true;
           break;
-        case 'host': this.hostPeer = ev[1]; BB.hud.feed('A new player is hosting the match', '#9a98c8'); BB.audio.play('notify'); break;
+        case 'host': if (this.players.some(p => p.peer === ev[1])) this.hostPeer = ev[1]; BB.hud.feed('A new player is hosting the match', '#9a98c8'); BB.audio.play('notify'); break;
       }
     }
 
@@ -294,6 +312,16 @@
         p.flags = pr.a | 0; p.held = typeof pr.h === 'string' ? pr.h : 'hand';
       }
       this.present = present;
+      const hostNow = ch.peers.find(q => q.peer === this.hostPeer);
+      if (hostNow && hostNow.presence && Number.isInteger(hostNow.presence.hs)) this.hostGen = Math.max(this.hostGen || 0, hostNow.presence.hs);
+      // I was the host, my connection dropped, and someone took over meanwhile:
+      // two hosts would disagree, so I step back and return to the lobby.
+      const host = this.game.host;
+      if (host && BB.net.droppedAt && !this.over && ch.peers.some(q => !q.isMe && q.presence && q.presence.hs > host.gen && this.players.some(p => p.peer === q.peer))) {
+        host.stop(); this.game.host = null; this.over = true;
+        BB.hud.toast('Your connection dropped, so another player took over the match');
+        this.game.backToLobby({});
+      }
       if (this.started && !this.over && this.hostPeer && !present.has(this.hostPeer)) {
         this.hostGone = this.hostGone || performance.now();
       } else this.hostGone = 0;
@@ -498,7 +526,7 @@
       BB.audio.ambient(dt, this.world, this.sky.night);
       if (alive && this.started && this.players[this.mySlot].hp <= 6 && now > (this.nextBeat || 0)) { this.nextBeat = now + 1100; BB.audio.play('heartbeat'); }
       const standing = this.players.filter(p => !p.out).length;
-      BB.music.setLevel(!this.started || this.over ? 0 : standing <= 2 ? 2 : 1);
+      BB.music.setLevel(!this.started || this.over ? 0 : standing <= 2 && !this.info.practice ? 2 : 1);
       this.view.update();
       BB.hud.tick(this, now);
 

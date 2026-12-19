@@ -287,7 +287,7 @@ BB.music = {
     const c = BB.audio.ctx;
     if (!c || this.started) return;
     this.started = true;
-    try { this.on = localStorage.getItem('bb-music') !== 'off'; } catch (_) {}
+    this.on = BB.store.get('bb-music') !== 'off';
     // Sound path: notes -> soft filter -> (dry + echo) -> music volume -> speakers.
     this.out = c.createGain(); this.out.gain.value = 0.0001; this.out.connect(c.destination);
     this.soft = c.createBiquadFilter(); this.soft.type = 'lowpass'; this.soft.frequency.value = 2000; this.soft.Q.value = 0.5;
@@ -333,7 +333,7 @@ BB.music = {
   },
   toggle() {
     this.on = !this.on;
-    try { localStorage.setItem('bb-music', this.on ? 'on' : 'off'); } catch (_) {}
+    BB.store.set('bb-music', this.on ? 'on' : 'off');
     this.fade();
     return this.on;
   },

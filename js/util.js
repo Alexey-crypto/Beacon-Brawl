@@ -52,8 +52,7 @@ BB.util = {
   // Usernames: 3 to 16 letters, numbers or underscores, with a tiny word filter.
   cleanName(raw) {
     let n = String(raw || '').replace(/[^A-Za-z0-9_]/g, '').slice(0, 16);
-    const bad = ['fuck', 'shit', 'bitch', 'cunt', 'nigg', 'fag', 'slut', 'whore', 'dick'];
-    if (bad.some(w => n.toLowerCase().includes(w))) n = '';
+    if ((BB.BAD_WORDS || []).some(w => n.toLowerCase().includes(w))) n = '';
     return n.length >= 3 ? n : '';
   },
 
@@ -64,4 +63,20 @@ BB.util = {
 
   // Seconds as "0:15".
   mmss(s) { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); },
+};
+
+// Small things the game remembers (your look, trophies, view, music on/off).
+// Normally that is the browser's own storage. If the browser does not allow
+// it, they are remembered until the page closes. The IU Arena version swaps
+// this for Arena's storage (see tools/arena/arena.js).
+BB.store = {
+  memory: new Map(),
+  get(key) {
+    try { const v = localStorage.getItem(key); if (v !== null) return v; } catch (_) {}
+    return this.memory.has(key) ? this.memory.get(key) : null;
+  },
+  set(key, value) {
+    this.memory.set(key, String(value));
+    try { localStorage.setItem(key, String(value)); } catch (_) {}
+  },
 };

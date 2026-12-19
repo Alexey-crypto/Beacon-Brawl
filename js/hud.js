@@ -25,7 +25,7 @@
       // Music on/off: the note button or the M key.
       const music = () => { const on = BB.music.toggle(); $('musicBtn').classList.toggle('off', !on); this.toast(on ? 'Music on' : 'Music off'); BB.audio.play('click'); };
       $('musicBtn').onclick = (e) => { music(); e.currentTarget.blur(); };
-      try { $('musicBtn').classList.toggle('off', localStorage.getItem('bb-music') === 'off'); } catch (_) {}
+      $('musicBtn').classList.toggle('off', BB.store.get('bb-music') === 'off');
       $('helpClose').onclick = () => this.help(false);
       $('shopClose').onclick = () => { if (BB.game && BB.game.match) BB.game.match.closeShop(); };
       $('leaveQueue').onclick = () => { if (BB.game && BB.game.lobby) BB.game.lobby.leaveQueue(); };
@@ -116,11 +116,11 @@
     tick(m, now) {
       $('clock').textContent = BB.Sky.clockText();
       document.querySelectorAll('#hotbar .slot').forEach((b, i) => b.classList.toggle('on', i === m.slot));
-      const held = m.held(), inv = m.myInv();
+      const held = m.held(), inv = m.myInv(), touch = document.body.classList.contains('touch');
       let tip = '';
       if (inv) {
         const h = BB.HOTBAR[m.slot];
-        if (h === 'block') tip = BB.PLACE_SHAPES[m.shapeIdx].name + ' blocks · right-click to place · Q to change shape';
+        if (h === 'block') tip = BB.PLACE_SHAPES[m.shapeIdx].name + (touch ? ' blocks · Place builds · Shape changes the shape' : ' blocks · right-click to place · Q to change shape');
         else if (POWER[h]) tip = inv[h] > 0 ? POWER[h] : 'Mine ' + { cu: 'Copper', ag: 'Silver', au: 'Gold', cr: 'Crystal' }[h] + ' ore to unlock this power';
         else if (h === 'lum') tip = 'Lumite: from the middle island. Buys the best gear and light bridges';
         else if (held === 'hand' && (h === 'sword' || h === 'pickaxe' || h === 'push')) tip = 'You do not own a ' + (h === 'push' ? 'push tool' : h) + ' yet. Buy one at your shop';
@@ -133,7 +133,7 @@
       // Prompts.
       let pr = '';
       if (!m.over && m.started && m.mySlot >= 0 && m.players[m.mySlot].alive) {
-        if (m.nearShop() && !m.shopOpen) pr = 'Press E to open your shop';
+        if (m.nearShop() && !m.shopOpen) pr = touch ? 'Tap Shop to open your shop' : 'Press E to open your shop';
       }
       if (m.deadUntil) { const s = Math.ceil((m.deadUntil - now) / 1000); if (s > 0) $('bannerSub').textContent = 'Back in ' + s + ' s'; }
       this.prompt(pr);

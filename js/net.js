@@ -26,7 +26,9 @@
   const TAB_ID = BB.util.id(16);
 
   class LocalRoom {
-    constructor(name) {
+    // makeWire(name) returns the "wire" that carries the messages. Normally
+    // that is a BroadcastChannel; the IU Arena version passes its own.
+    constructor(name, makeWire) {
       this.name = name;
       this.mine = {};                    // my presence
       this.others = new Map();           // peer -> { presence, updatedAt, seen }
@@ -34,7 +36,8 @@
       this.peerFns = new Set();
       this.snap = Object.freeze([]);
       this.pendingChange = { joined: [], left: [], updated: [] };
-      this.ch = new BroadcastChannel('beacon-brawl:' + name);
+      this.makeWire = makeWire || (n => new BroadcastChannel('beacon-brawl:' + n));
+      this.ch = this.makeWire(name);
       this.ch.onmessage = (e) => this.recv(e.data);
       this.alive = true;
       this.post({ t: 'hello' });
@@ -104,7 +107,7 @@
     onPeers(fn) { this.peerFns.add(fn); setTimeout(() => fn({ peers: this.snap, joined: this.snap, left: [], updated: [] }), 0); return () => this.peerFns.delete(fn); }
     connected() { return true; }
     onConnection(fn) { setTimeout(() => fn(true), 0); return () => {}; }
-    join(name) { return Promise.resolve(new LocalRoom(name)); }
+    join(name) { return Promise.resolve(new LocalRoom(name, this.makeWire)); }
     leave() {
       if (!this.alive) return Promise.resolve();
       this.post({ t: 'bye' });
@@ -119,6 +122,8 @@
     room: null,           // the lobby room (everyone)
     canHost: false,       // may this player run a match (send messages)?
     myPeer: TAB_ID,
+    LocalRoom,
+    droppedAt: 0,         // when my connection was last lost (0 = never)
     _locals: [],
 
     // Connect to the lobby room. Online if the platform offers it, else local.

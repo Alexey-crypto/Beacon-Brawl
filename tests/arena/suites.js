@@ -1,0 +1,364 @@
+// The browser checks for the IU Arena version. Started by run.py.
+// "IU" here is a SIMULATION written for these tests, not the real Arena.
+const { chromium } = require(process.env.PW);
+const fs = require('fs');
+const GAME = fs.readFileSync(process.env.GAME, 'utf8');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let failed = 0;
+const check = (ok, text) => { console.log((ok ? '  ok    ' : '  FAIL  ') + text); if (!ok) failed++; };
+
+// ---------------------------------------------------------------------------
+// The launch test from the Arena instructions, unchanged.
+// ---------------------------------------------------------------------------
+async function checkLaunch(browser, html, touch) {
+  const viewport = touch ? {width:390,height:844} : {width:1280,height:720}
+  const ctx = await browser.newContext({viewport, hasTouch:touch, isMobile:touch, offline:true, serviceWorkers:'block'})
+  try {
+    const page = await ctx.newPage(), issues = []
+    page.setDefaultTimeout(5000)
+    page.on('pageerror', e => issues.push(e.name))
+    page.on('dialog', d => { issues.push('dialog'); d.dismiss().catch(()=>{}) })
+    await ctx.route('**/*', route => { issues.push('external'); return route.abort() })
+    await page.setContent('<meta name="viewport" content="width=device-width, initial-scale=1"><body style="margin:0"><iframe sandbox="allow-scripts" style="border:0;width:100vw;height:100vh"></iframe>')
+    const [f] = await Promise.all([
+      page.waitForEvent('framenavigated', {predicate: frame => frame.url()==='about:srcdoc'}),
+      page.locator('iframe').evaluate((f, code) => { f.srcdoc = code }, html)
+    ])
+    await f.waitForLoadState()
+    const state = () => f.evaluate(async () => {
+      const value = await globalThis.IUArenaTest.state()
+      if (!['string','number','boolean'].includes(typeof value)) throw Error('state')
+      return String(value).slice(0,512)
+    })
+    const before = await state()
+    const start = f.locator('[data-iu-start]').first()
+    const r = await start.count() ? await start.boundingBox() : null
+    const x = r ? r.x+r.width/2 : viewport.width/2
+    const y = r ? r.y+r.height/2 : viewport.height/2
+    if (touch) await page.touchscreen.tap(x,y)
+    else { await page.mouse.click(x,y); await page.keyboard.press('ArrowRight') }
+    await page.waitForTimeout(700)
+    if (before === await state()) issues.push('input')
+    if (await f.evaluate(() => document.documentElement.scrollWidth > innerWidth+5)) issues.push('width')
+    if (issues.length) throw Error(viewport.width+' '+issues.join(', '))
+  } finally { await ctx.close() }
+}
+
+// ---------------------------------------------------------------------------
+// The simulated Arena. Inside each game frame: an IUArena object. In the page
+// around the frames: a small "server" with the room, the rules and the faults.
+// ---------------------------------------------------------------------------
+function insideGame({ id, saved, slowStorage }) {
+  const fns = {}, data = new Map(Object.entries(saved));
+  const tell = m => parent.postMessage({ sim: id, ...m }, '*');
+  addEventListener('message', e => { const m = e.data; if (m && m.simEvent) for (const f of fns[m.simEvent] || []) f(m.detail); });
+  globalThis.IUArena = {
+    on: (name, fn) => { (fns[name] = fns[name] || []).push(fn); },
+    join: () => tell({ do: 'join' }),
+    send: d => tell({ do: 'send', text: JSON.stringify(d) }),
+    storage: {
+      getItem: k => { const v = data.has(k) ? data.get(k) : null; return slowStorage ? new Promise(r => setTimeout(() => r(v), 150)) : v; },
+      setItem: (k, v) => { if (typeof v !== 'string') throw Error('text only'); data.set(k, v); tell({ do: 'save', k, v }); },
+    },
+  };
+}
+function aroundGames() {
+  const S = window.S = { saves: {}, room: new Map(), frames: {}, sent: {}, log: [], joins: {}, most: 0, biggest: 0, twice: false, n: 0 };
+  const emit = (f, simEvent, detail) => S.frames[f] && S.frames[f].contentWindow.postMessage({ simEvent, detail }, '*');
+  S.roster = () => { for (const [f, id] of S.room) emit(f, 'room', { self: id, players: [...S.room.values()].map(id => ({ id })) }); };
+  S.drop = f => { S.room.delete(f); emit(f, 'offline', {}); S.roster(); };
+  addEventListener('message', e => {
+    const m = e.data; if (!m || !m.sim) return;
+    const f = m.sim;
+    if (m.do === 'join') { S.joins[f] = (S.joins[f] || 0) + 1; if (S.blocked === f) return; if (!S.room.has(f) && S.room.size < 8) S.room.set(f, f + '-' + ++S.n); setTimeout(S.roster, 20); }
+    if (m.do === 'save') { (S.saves[f] = S.saves[f] || {})[m.k] = m.v; setTimeout(() => emit(f, 'saved', { rev: ++S.n }), 30); }
+    if (m.do === 'send' && S.room.has(f)) {
+      const now = performance.now(), t = (S.sent[f] = (S.sent[f] || []).filter(t => now - t < 1000)); t.push(now);
+      S.most = Math.max(S.most, t.length); S.biggest = Math.max(S.biggest, new TextEncoder().encode(m.text).length);
+      const from = S.room.get(f);
+      S.last = { from, text: m.text };
+      for (const g of S.room.keys()) if (g !== f) for (let i = 0; i < (S.twice ? 2 : 1); i++) emit(g, 'message', { from, data: JSON.parse(m.text) });
+    }
+  });
+}
+const withIU = opts => GAME.replace('<head>', () => '<head><script>(' + insideGame + ')(' + JSON.stringify({ saved: {}, ...opts }) + ')</script>');
+
+async function table(browser, names, { touch = false, saved = {}, size, slowStorage } = {}) {
+  const viewport = size || (touch ? { width: 390, height: 844 } : { width: 1280, height: 720 });
+  const ctx = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch, offline: true, serviceWorkers: 'block' });
+  const page = await ctx.newPage(), errors = [];
+  page.setDefaultTimeout(15000);
+  page.on('pageerror', e => errors.push('error: ' + e.message));
+  page.on('console', m => { if (m.type() === 'error' && !/pointer lock/i.test(m.text())) errors.push(m.text()); });
+  page.on('request', r => { if (!/^(about|data|blob):/.test(r.url())) errors.push('outside: ' + r.url()); });
+  const n = names.length, w = n > 1 ? '50%' : '100%', h = n > 2 ? '50%' : '100%';
+  await page.setContent('<meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body{margin:0;height:100%}iframe{border:0;float:left;width:' + w + ';height:' + h + '}</style>');
+  await page.evaluate('(' + aroundGames + ')()');
+  const g = {};
+  for (const name of names) {
+    const open = async savedNow => {
+      const old = await page.$('#' + name); if (old) await old.evaluate(f => f.remove());
+      const el = await page.evaluateHandle(([name, html]) => new Promise(r => {
+        const f = document.createElement('iframe'); f.id = name; f.setAttribute('sandbox', 'allow-scripts'); f.srcdoc = html; f.onload = () => r(f);
+        S.frames[name] = f; document.body.append(f);
+      }), [name, withIU({ id: name, saved: savedNow || saved, slowStorage })]);
+      g[name] = await el.contentFrame();
+    };
+    g['open_' + name] = open; await open();
+  }
+  return { ctx, page, g, errors };
+}
+const hook = (f, name) => f.evaluate(n => globalThis.IUArenaTest[n](), name);
+const until = async (fn, ms = 20000) => { const end = Date.now() + ms; let v; while (!(v = await fn()) && Date.now() < end) await sleep(100); return v; };
+const shot = async (page, name) => { if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/' + name + '.png' }); };
+const enter = async f => { await f.locator('#go').click(); await f.locator('#helpClose').click(); };
+// Stand next to a tree, looking at a log (positions come from the real map).
+const toTree = f => f.evaluate(() => {
+  const m = BB.game.match, P = m.player, isl = m.map.islands[m.mySlot], W = m.world, spots = [];
+  W.forEach((x, y, z, id) => {
+    if (BB.BLOCKS[id].drop !== 'wood' || Math.hypot(x - isl.cx, z - isl.cz) > isl.R) return;
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const a = x + dx, b = z + dz, s = y - 1;
+      if (!W.get(a, s, b) && !W.get(a, s + 1, b) && W.get(a, s - 1, b) && BB.BLOCKS[W.get(a, s - 1, b)].kind === 'terrain') spots.push([a + .5, s, b + .5, Math.atan2(dx, dz), x, y, z]);
+    }
+  });
+  const s = spots[0]; P.teleport(s[0], s[1], s[2], 0); P.camYaw = s[3]; P.yaw = s[3] + Math.PI; P.camPitch = 0; return s.slice(4);
+});
+const toShop = f => f.evaluate(() => { const m = BB.game.match, isl = m.map.islands[m.mySlot], s = isl.shop; const d = Math.hypot(isl.spawn[0] - s[0], isl.spawn[2] - s[2]), k = Math.min(1, 3 / d); m.player.teleport(s[0] + (isl.spawn[0] - s[0]) * k, isl.spawn[1], s[2] + (isl.spawn[2] - s[2]) * k, 0); return m.nearShop(); });
+const wood = f => f.evaluate(() => BB.game.match.myInv().wood);
+
+const suites = {
+  async launch(b) {
+    for (const [iu, html] of [['without IUArena', GAME], ['with IUArena', null]]) for (const touch of [false, true]) {
+      // With IUArena the frame talks to nobody here: alone in a quiet room.
+      const code = html || GAME.replace('<head>', () => `<head><script>{const f={};globalThis.IUArena={on:(n,g)=>{(f[n]=f[n]||[]).push(g)},join(){setTimeout(()=>f.room.forEach(g=>g({self:'a',players:[{id:'a'}]})),50)},send(){},storage:{getItem:()=>null,setItem(){setTimeout(()=>f.saved.forEach(g=>g({rev:1})),20)}}}}</script>`);
+      try { await Promise.race([checkLaunch(b, code, touch), sleep(40000).then(() => { throw Error('time limit'); })]); check(true, (touch ? 'phone' : 'desktop') + ' ' + iu); }
+      catch (e) { check(false, (touch ? 'phone' : 'desktop') + ' ' + iu + ': ' + e.message); }
+    }
+  },
+
+  async saves(b) {
+    const { page, g, errors, ctx } = await table(b, ['a'], { slowStorage: true });
+    const first = await hook(g.a, 'progress');
+    await shot(page, 'title-desktop');
+    await g.a.locator('.sw').nth(3).click(); await g.a.locator('#newName').click();
+    await enter(g.a);
+    // Climb to the trophy for real is slow, so stand at it and let the game notice.
+    await g.a.evaluate(() => { const L = BB.game.lobby, T = L.map.trophies[0]; L.player.teleport(T.x, T.y, T.z, 0); });
+    await until(() => g.a.evaluate(() => BB.game.lobby.trophies === 1));
+    await page.keyboard.press('v');
+    const answer = await hook(g.a, 'save'), now = await hook(g.a, 'progress');
+    check(/^saved rev/.test(answer), 'save(): ' + answer);
+    check(now !== first && /visits 1, trophies 1/.test(now), 'progress changed: ' + first + '  ->  ' + now);
+    const saved = await page.evaluate(() => S.saves.a);
+    check(Object.keys(saved).join() === 'progress.v1', 'one key, ' + saved['progress.v1'].length + ' bytes');
+    const again = await table(b, ['a'], { saved });
+    check(await hook(again.g.a, 'progress') === now, 'a fresh window shows the same progress before any input');
+    check(await hook(again.g.a, 'state') === 'title', 'and is still on the title screen');
+    for (const [what, text, want] of [['damaged text', '{oops', 'visits 0, trophies 0'], ['wrong types', '{"v":1,"visits":"9","trophies":-4,"name":"<b>x</b>","body":7,"color":"red"}', 'visits 0, trophies 0, no name, blocky, #3a7bd5'], ['too big', '{"v":1,"visits":1e9,"trophies":123456789}', 'visits 999999, trophies 99999']]) {
+      const t = await table(b, ['a'], { saved: { 'progress.v1': text } });
+      const p = await hook(t.g.a, 'progress'); check(p.startsWith(want), what + ': ' + p); errors.push(...t.errors); await t.ctx.close();
+    }
+    const newer = await table(b, ['a'], { saved: { 'progress.v1': '{"v":2}' } });
+    await enter(newer.g.a); await sleep(300);
+    check(!(await page.evaluate(() => 0)) && !(await newer.page.evaluate(() => S.saves.a)), 'a save from a newer version is not overwritten');
+    errors.push(...again.errors, ...newer.errors);
+    check(!errors.length, 'no errors ' + errors.join(' | '));
+    await ctx.close();
+  },
+
+  play: b => practice(b, false),
+  touch: b => practice(b, true),
+
+  async online2(b) {
+    const { page, g, errors } = await table(b, ['a', 'c']);
+    check(await hook(g.a, 'join') >= 1 && await hook(g.c, 'join') === 2, 'join() twice: both players are in the room');
+    await hook(g.a, 'join');
+    check(await page.evaluate(() => S.joins.a === 1 && S.joins.c === 1), 'each player joined once');
+    check(await until(() => g.c.evaluate(() => BB.game.lobby.others.size === 1)), 'the second player sees the first in the lobby');
+    const r0 = await hook(g.c, 'received'), said = await hook(g.a, 'send');
+    check(await until(async () => await hook(g.c, 'received') === r0 + 1) && /joined/.test(said), 'send(): ' + said + ', received() ' + r0 + ' -> ' + (r0 + 1));
+    check(/waiting for players 1\/4/.test(await g.a.locator('#queueText').textContent()), 'the queue shows 1/4');
+    await page.evaluate(() => { S.twice = true; });
+    await hook(g.a, 'send'); await sleep(1500);
+    check(await hook(g.c, 'received') === r0 + 2, 'every message sent twice: the move still counts once');
+    await page.evaluate(() => { S.twice = false; });
+    const n = await hook(g.c, 'received');
+    await page.evaluate(() => {
+      const say = (from, data) => S.frames.c.contentWindow.postMessage({ simEvent: 'message', detail: { from, data } }, '*'), old = JSON.parse(S.last.text), a = S.room.get('a');
+      say('stranger', { ...old, b: 'zzzzzzzzzzzzzzzz', n: 1, m: [['lobby', { t: 'pres', p: { n: 'x', st: 'queue', qa: 1, p: [0, 0, 0, 0] } }]] });
+      for (const d of [null, 5, 'x', [], {}, { k: 'bb1' }, { ...old, n: 'x' }, { ...old, n: 9e6, m: 'x' }, { ...old, n: 9e6 + 1, m: [null, 1, ['lobby'], ['lobby', { t: 'ev', topic: 'mm', data: { id: 'abcd', players: [] } }], ['../x', {}]] }]) say(a, d);
+    });
+    await sleep(300);
+    check(await hook(g.c, 'received') === n && await g.c.evaluate(() => BB.game.lobby.others.size === 1 && !BB.game.lobby.pending), 'strangers and damaged messages are ignored');
+    const before = (await hook(g.a, 'state')).split(' at ')[1];
+    await page.evaluate(() => { S.blocked = 'a'; S.drop('a'); });
+    check(await until(() => g.c.evaluate(() => BB.game.lobby.others.size === 0)), 'a dropped player leaves the other screen');
+    check(/Connecting/.test(await g.a.locator('#net').textContent()), 'the dropped player sees "Connecting…"');
+    await page.evaluate(() => { S.blocked = null; });
+    check(await until(() => g.c.evaluate(() => BB.game.lobby.others.size === 1)), 'and comes back by itself (with a new Arena id)');
+    const n2 = await hook(g.c, 'received'); await hook(g.a, 'send');
+    check(await until(async () => await hook(g.c, 'received') === n2 + 1), 'moves arrive again after the reconnect');
+    await g.open_a({}); await hook(g.a, 'join');
+    check(await until(() => g.c.evaluate(() => BB.game.lobby.others.size === 1)), 'reloading the page does not leave a double behind');
+    const [most, big] = await page.evaluate(() => [S.most, S.biggest]);
+    check(most <= 20 && big <= 4096, 'most messages in one second: ' + most + ', biggest: ' + big + ' bytes');
+    check(!errors.length, 'no errors ' + errors.join(' | '));
+  },
+
+  async match4(b) {
+    const t = await startMatch(b), { page, g, errors, all } = t;
+    await shot(page, 'match4');
+    // One player breaks a log; every message arrives twice.
+    const p = g[all[1]], host = g[t.host];
+    const log = await toTree(p); await sleep(300);
+    await p.evaluate(l => BB.game.match.request('mine', ...l), log);
+    const gone = await until(async () => (await Promise.all(all.map(n => g[n].evaluate(l => BB.game.match.world.get(...l), log)))).every(v => v === 0));
+    await sleep(800);
+    check(gone, 'a broken log disappears on all 4 screens');
+    check(await wood(p) === 1, 'it gives 1 wood, not 2, although messages arrive twice');
+    // Far away = refused.
+    const far = await p.evaluate(() => { const m = BB.game.match; let c; m.world.forEach((x, y, z, id) => { if (!c && BB.BLOCKS[id].drop === 'wood' && Math.hypot(x - m.player.box.x, z - m.player.box.z) > 15) c = [x, y, z]; }); m.request('mine', ...c); m.request('buy', 'sword'); m.request('buy', 'nonsense'); return c; });
+    await sleep(800);
+    check(await host.evaluate(c => BB.game.host.world.get(...c) !== 0, far) && await wood(p) === 1 && !(await p.evaluate(() => BB.game.match.myInv().sword)), 'mining far away and buying without ore are refused by the host');
+    // A player who is not the host cannot invent results.
+    await p.evaluate(() => BB.game.match.room.emit('ev', { s: BB.game.match.nextSeq, e: [['win', 1]] })); await sleep(500);
+    check(!(await g[all[2]].evaluate(() => BB.game.match.over)), 'results from a player who is not the host are ignored');
+    // Short drop: missed events arrive after the reconnect.
+    const q = all.find(n => n !== t.host && n !== all[1]);
+    await page.evaluate(q => S.drop(q), q);
+    const log2 = await toTree(p); await sleep(300);
+    await p.evaluate(l => BB.game.match.request('mine', ...l), log2);
+    check(await until(() => p.evaluate(l => BB.game.match.world.get(...l) === 0, log2)), 'the match goes on while a player is away');
+    check(await until(() => g[q].evaluate(l => BB.game.match.world.get(...l) === 0 && BB.game.match.players[BB.game.match.mySlot].alive, log2), 12000), 'the player who dropped is back, alive, and sees what was missed');
+    // Finish the match. Beacons are made weak first, so the test stays short.
+    const winner = await p.evaluate(() => BB.game.match.mySlot);
+    await host.evaluate(() => { for (const x of BB.game.host.beacons) x.hp = 1; });
+    for (let s = 0; s < 4; s++) if (s !== winner) {
+      await p.evaluate(s => { const m = BB.game.match, c = m.map.islands[s].beacon, P = m.player; P.frozen = true; P.teleport(c[0] + .5, c[1], c[2] + 2, Math.PI); P.yaw = Math.PI; }, s); await sleep(450);
+      await p.evaluate(s => BB.game.match.request('mine', ...BB.game.match.map.islands[s].beacon), s);
+      await until(() => p.evaluate(s => BB.game.match.beacons[s].broken, s), 4000);
+    }
+    await p.evaluate(() => { const m = BB.game.match, i = m.map.islands[m.mySlot]; m.player.teleport(...i.spawn, 0); m.player.frozen = false; });
+    check(await p.evaluate(w => BB.game.match.beacons.every((x, s) => x.broken === (s !== w)), winner), 'three Beacons were broken by real requests');
+    for (const n of all) if (n !== all[1]) await g[n].evaluate(() => { BB.game.match.player.box.y = -60; });
+    check(await until(async () => (await Promise.all(all.map(n => g[n].evaluate(() => BB.game.match && BB.game.match.over)))).every(Boolean)), 'the others fall into the void and are out: the match ends on every screen');
+    check(await p.locator('#bannerTitle').textContent() === 'You win!', 'the winner sees "You win!"');
+    await shot(page, 'match4-end');
+    check(await until(async () => (await Promise.all(all.map(n => hook(g[n], 'state')))).every(s => s.startsWith('lobby')), 25000), 'everyone is back in the lobby');
+    await Promise.all(all.map(n => g[n].evaluate(() => BB.game.lobby.joinQueue())));
+    check(await until(async () => (await Promise.all(all.map(n => hook(g[n], 'state')))).every(s => s.startsWith('countdown')), 8000), 'and can play again: a new countdown starts');
+    await finish(t);
+  },
+
+  async takeover(b) {
+    const t = await startMatch(b), { page, g, all } = t;
+    await page.evaluate(h => { S.blocked = h; S.drop(h); }, t.host);
+    const rest = all.filter(n => n !== t.host);
+    let next;
+    check(await until(async () => { for (const n of rest) if (await g[n].evaluate(() => !!BB.game.host)) return next = n; }, 15000), 'the host drops: another player runs the match');
+    const other = rest.find(n => n !== next), log = await toTree(g[other]); await sleep(400);
+    await g[other].evaluate(l => BB.game.match.request('mine', ...l), log);
+    check(await until(async () => (await Promise.all(rest.map(n => g[n].evaluate(l => BB.game.match.world.get(...l) === 0, log)))).every(Boolean)), 'mining works with the new host');
+    await page.evaluate(() => { S.blocked = null; });
+    check(await until(async () => (await hook(g[t.host], 'state')).startsWith('lobby'), 30000), 'the old host comes back, steps aside and returns to the lobby');
+    check((await Promise.all(rest.map(n => g[n].evaluate(() => BB.game.match && !BB.game.match.over)))).every(Boolean), 'the other three keep playing');
+    await finish(t);
+  },
+
+  // The normal version, the way GitHub Pages serves it (4 windows = 4 players).
+  async original(b) {
+    const ctx = await b.newContext({ viewport: { width: 900, height: 600 } }), errors = [], pages = [];
+    for (let i = 0; i < 4; i++) {
+      const p = await ctx.newPage(); pages.push(p);
+      p.on('pageerror', e => errors.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/pointer lock|favicon|404/i.test(m.text())) errors.push(m.text()); });
+      await p.goto(process.env.SITE + 'index.html');
+      if (!i) await p.evaluate(() => { localStorage.setItem('bb-trophies', '7'); localStorage.setItem('bb-profile', '{"name":"Old_Name","body":"round","color":"#4fbf6a"}'); });
+      if (!i) await p.reload();
+      if (!i) check(await p.inputValue('#name') === 'Old_Name', 'an earlier saved name still loads');
+      await p.fill('#name', 'Player_' + i); await p.press('#name', 'Enter');
+      await p.waitForFunction(() => window.BB && BB.game); await p.evaluate(() => BB.hud.help(false));
+    }
+    check(await pages[0].evaluate(() => BB.game.lobby.trophies === 7 && !document.getElementById('practiceBtn') && !window.IUArenaTest), 'earlier trophies still load, and nothing from the Arena version is there');
+    await shot(pages[3], 'original-lobby');
+    const q = await ctx.newPage(); await q.goto(process.env.SITE + 'arena/index.html'); q.on('pageerror', e => errors.push(e.message));
+    const seen = await q.evaluate(() => IUArenaTest.progress());
+    await q.click('#go'); await q.waitForFunction(() => window.BB && BB.game);
+    check(/trophies 7/.test(seen) && await q.evaluate(() => JSON.parse(localStorage.getItem('bb-profile')).name) === 'Player_3', 'arena/ opened on the normal site: same trophies, and it leaves the normal name alone'); await q.close();
+    for (const p of pages) await p.evaluate(() => BB.game.lobby.joinQueue());
+    const on = async () => (await Promise.all(pages.map(p => p.evaluate(() => !!(BB.game.match && BB.game.match.started))))).every(Boolean);
+    check(await until(on, 45000), 'a 4-player match starts'); await sleep(2500); await shot(pages[3], 'original-match');
+    check(!errors.length, 'no errors ' + errors.join(' | '));
+  },
+};
+
+async function startMatch(b) {
+  const all = ['a', 'c', 'd', 'e'], t = await table(b, all, { size: { width: 1200, height: 800 } });
+  await t.page.evaluate(() => { S.twice = true; });
+  for (const n of all) await hook(t.g[n], 'join');
+  for (const n of all) { await t.g[n].evaluate(() => BB.hud.help(false)); await hook(t.g[n], 'send'); }
+  check(await until(async () => (await Promise.all(all.map(n => t.g[n].evaluate(() => !!(BB.game.match && BB.game.match.started && BB.game.match.players.every(p => p.alive)))))).every(Boolean), 40000), '4 players queue, the countdown runs, the match starts');
+  for (const n of all) if (await t.g[n].evaluate(() => !!BB.game.host)) t.host = n;
+  check(await t.g[t.host].evaluate(() => BB.game.host.fair.ok), 'one player hosts, all islands are equal');
+  return { ...t, all };
+}
+async function finish({ page, errors }) {
+  const [most, big] = await page.evaluate(() => [S.most, S.biggest]);
+  check(most <= 20 && big <= 4096, 'most messages in one second: ' + most + ', biggest: ' + big + ' bytes');
+  check(!errors.length, 'no errors ' + [...new Set(errors)].slice(0, 5).join(' | '));
+}
+
+// One real practice round with real clicks, keys and taps.
+async function practice(b, touch) {
+  const { page, g, errors } = await table(b, ['a'], { touch }), f = g.a, kind = touch ? 'phone' : 'desktop';
+  const press = async sel => touch ? f.locator(sel).tap() : f.locator(sel).click();
+  await shot(page, 'title-' + kind);
+  await press('#go'); await shot(page, 'help-' + kind); await press('#helpClose');
+  await until(() => f.evaluate(() => document.getElementById('toast').hidden)); await shot(page, 'lobby-' + kind);
+  const s0 = await hook(f, 'state'); await sleep(400);
+  if (!touch) check(await f.evaluate(() => Math.abs(BB.game.lobby.player.camPitch - .35) < .3), 'closing the help does not swing the camera around');
+  check(s0 === await hook(f, 'state'), 'state() is steady without input: ' + s0);
+  if (!touch) { await page.keyboard.down('w'); await sleep(500); await page.keyboard.up('w'); check(s0 !== await hook(f, 'state'), 'walking changes it'); }
+  else {
+    const c = await page.context().newCDPSession(page), at = (type, x, y) => c.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    await at('touchStart', 80, 600); await at('touchMove', 80, 560); await sleep(500); await at('touchEnd'); check(s0 !== await hook(f, 'state'), 'the thumb stick walks');
+  }
+  await press('#practiceBtn');
+  check(await until(async () => /^practice at/.test(await hook(f, 'state'))), 'practice starts');
+  await until(() => f.evaluate(() => BB.game.match.started && document.getElementById('banner').hidden)); await sleep(400); await shot(page, 'practice-' + kind);
+  if (touch) await press('[data-act=view]'); else await page.keyboard.press('v');
+  for (let i = 0; i < 4; i++) {
+    const want = await wood(f) + 1; await toTree(f); await sleep(250);
+    if (touch) { const r = await f.locator('[data-act=mine]').boundingBox(); const c = await page.context().newCDPSession(page); await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: r.x + 20, y: r.y + 20 }] }); await until(async () => await wood(f) >= want, 8000); await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); }
+    else { const s = await page.viewportSize(); await page.mouse.move(s.width / 2, s.height / 2); await f.evaluate(() => { BB.game.match.player.camPitch = 0; }); await toTree(f); await page.mouse.down(); if (!i) { await sleep(350); await shot(page, 'mining'); } await until(async () => await wood(f) >= want, 8000); await page.mouse.up(); }
+  }
+  check(await wood(f) >= 4, 'holding ' + (touch ? 'Hit' : 'the mouse button') + ' breaks logs: ' + await wood(f) + ' wood');
+  check(await toShop(f), 'at the shop'); await sleep(300);
+  if (touch) await press('[data-act=shop]'); else await page.keyboard.press('e');
+  await f.locator('.item[data-id=cube]').waitFor(); await shot(page, 'shop-' + kind);
+  await press('.item[data-id=cube]');
+  check(await until(() => f.evaluate(() => BB.game.match.myInv().blocks.cube === 8)), 'the shop sells 8 cubes for 4 wood');
+  await press('#shopClose');
+  if (touch) await press('.slot[data-i="3"]'); else await page.keyboard.press('4');
+  await f.evaluate(() => { const P = BB.game.match.player; P.camPitch = .8; }); await sleep(300);
+  if (touch) await press('[data-act=place]'); else await page.keyboard.press('g');
+  check(await until(() => f.evaluate(() => BB.game.match.myInv().blocks.cube === 7), 4000), 'placing a cube uses one');
+  await f.evaluate(() => { BB.game.match.player.box.y = -60; });
+  check(await until(() => f.evaluate(() => !BB.game.match.players[0].alive), 5000) && await until(() => f.evaluate(() => BB.game.match.players[0].alive && !BB.game.match.over), 9000), 'falling into the void: you come back, items kept (' + await f.evaluate(() => BB.game.match.myInv().blocks.cube) + ' cubes)');
+  const small = await f.evaluate(() => [...document.querySelectorAll('#hud button')].filter(b => b.offsetParent && getComputedStyle(b).visibility !== 'hidden').filter(b => { const r = b.getBoundingClientRect(); return r.left < 0 || r.top < 0 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1 || (() => { const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return e !== b && !b.contains(e); })(); }).map(b => b.id || b.dataset.act || b.dataset.i));
+  check(!small.length, 'every button on screen can be reached ' + small);
+  const audio = await f.evaluate(async () => { const A = BB.audio, an = A.ctx.createAnalyser(); A.bus.connect(an); A.play('win'); let top = 0; const d = new Float32Array(an.fftSize); for (let i = 0; i < 12; i++) { await new Promise(r => setTimeout(r, 50)); an.getFloatTimeDomainData(d); top = Math.max(top, ...d.map(Math.abs)); } return [A.ctx.state, top]; });
+  check(audio[0] === 'running' && audio[1] > 0.001, 'sound plays (loudest ' + audio[1].toFixed(3) + ')');
+  if (touch) await press('#practiceBtn'); else await page.keyboard.press('p');
+  check(await until(async () => (await hook(f, 'state')).startsWith('lobby')), 'back to the lobby');
+  await sleep(1600); await press('#practiceBtn');
+  check(await until(async () => /^practice at/.test(await hook(f, 'state'))), 'and practice again');
+  check(!errors.length, 'no errors ' + [...new Set(errors)].slice(0, 5).join(' | '));
+}
+
+(async () => {
+  const browser = await chromium.launch({ args: ['--use-angle=metal', '--enable-gpu', '--autoplay-policy=user-gesture-required', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] });
+  try { await suites[process.argv[2]](browser); } catch (e) { check(false, 'stopped: ' + e.stack.split('\n').slice(0, 4).join(' ')); }
+  await browser.close();
+  process.exit(failed ? 1 : 0);
+})();

@@ -34,8 +34,7 @@
       this.onPadPrev = null;
       this.lastPos = 0;
       // Parkour trophies: how many times I have claimed one (kept on this device).
-      this.trophies = 0;
-      try { this.trophies = Math.max(0, parseInt(localStorage.getItem('bb-trophies'), 10) || 0); } catch (_) {}
+      this.trophies = Math.max(0, parseInt(BB.store.get('bb-trophies'), 10) || 0);
       this.trophyArmed = true;     // false after a claim, until you climb down again
       this.unsubs = [
         this.room.onPeers(ch => this.onPeers(ch)),
@@ -147,12 +146,27 @@
       setTimeout(() => clearInterval(this.mmRepeat), C.COUNTDOWN_S * 1000);
     }
 
+    // Is this match message well-formed? Other players' messages are never
+    // trusted as they are: anything odd is refused or cleaned up.
+    checkMatch(d, sender) {
+      if (!d || typeof d.id !== 'string' || !/^[a-z0-9]{4,16}$/.test(d.id) || !Number.isInteger(d.seed)) return null;
+      if (!Array.isArray(d.players) || d.players.length !== C.PLAYERS_PER_MATCH) return null;
+      if (!d.players.every((p, i) => p && p.slot === i && typeof p.peer === 'string')) return null;
+      if (new Set(d.players.map(p => p.peer)).size !== d.players.length) return null;
+      // Only a player of that match may start it, and that player hosts it.
+      if (d.host !== sender || !d.players.some(p => p.peer === sender)) return null;
+      return { id: d.id, seed: d.seed, host: d.host, players: d.players.map((p, slot) => ({
+        peer: p.peer, slot,
+        name: BB.util.cleanName(p.name) || 'Player' + (slot + 1),
+        color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : '#8a86a8',
+        body: p.body === 'round' ? 'round' : 'blocky',
+      })) };
+    }
+
     // A match was made. If I am in it: count down, then teleport.
     onMatchmake(m) {
-      const info = m.data;
-      if (!info || !Array.isArray(info.players) || typeof info.id !== 'string' || !/^[a-z0-9]{4,16}$/.test(info.id)) return;
-      if (this.pending || !info.players.some(p => p.peer === BB.net.myPeer)) return;
-      if (info.players.length !== C.PLAYERS_PER_MATCH) return;
+      const info = this.checkMatch(m.data, m.peer);
+      if (!info || this.pending || !info.players.some(p => p.peer === BB.net.myPeer)) return;
       this.pending = { info, at: performance.now() + C.COUNTDOWN_S * 1000, last: -1 };
       this.queued = false;
       // A timer as well as the frame loop, so a window in the background still teleports.
@@ -166,7 +180,7 @@
     claimTrophy(T) {
       this.trophyArmed = false;
       this.trophies++;
-      try { localStorage.setItem('bb-trophies', String(this.trophies)); } catch (_) {}
+      BB.store.set('bb-trophies', this.trophies);
       this.map.claimTrophy(T, 4000);
       BB.audio.play('win');
       BB.hud.banner('Trophy claimed!', 'You beat the ' + T.course + ' · ' + this.trophies + (this.trophies === 1 ? ' trophy' : ' trophies') + ' so far', 3000);

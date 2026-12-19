@@ -20,7 +20,7 @@ BB.LocalPlayer = class {
     this.camDist = 5.5;
     // First person (see through your own eyes) or third person (camera behind
     // you). Press V to switch. Your choice is remembered on this computer.
-    try { this.firstPerson = localStorage.getItem('bb-view') === 'first'; } catch (_) { this.firstPerson = false; }
+    this.firstPerson = BB.store.get('bb-view') === 'first';
     this.onGround = false;
     this.jumpV = Math.sqrt(2 * C.GRAVITY * C.JUMP_HEIGHT);   // speed needed to reach the jump height
     this.extraJumps = 0;     // Silver: one extra jump in the air
@@ -65,7 +65,7 @@ BB.LocalPlayer = class {
     if (input.took('key:v') || input.took('view')) {
       this.firstPerson = !this.firstPerson;
       BB.audio.play('click');
-      try { localStorage.setItem('bb-view', this.firstPerson ? 'first' : 'third'); } catch (_) {}
+      BB.store.set('bb-view', this.firstPerson ? 'first' : 'third');
     }
     this.camYaw -= input.lookDX * 0.0032;
     // In first person you can look further up and down.

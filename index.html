@@ -196,11 +196,11 @@ body[data-scene=lobby] #touchpad .m{visibility:hidden}
         <g fill="#8fd8ff" opacity=".7"><rect x="330" y="200" width="16" height="6"/><rect x="348" y="200" width="16" height="6"/><rect x="366" y="200" width="16" height="6"/></g>
       </svg>
     </div>
-    <form class="form" id="start" autocomplete="off">
+    <div class="form" id="start">
       <h1 class="logo">Beacon <span>Brawl</span></h1>
       <p class="tag">Mine, build and break Beacons on floating islands. While your Beacon is lit, you come back. Last one standing wins.</p>
       <label class="f" for="name">Your name</label>
-      <input id="name" maxlength="16" placeholder="3 to 16 letters, numbers or _" spellcheck="false">
+      <input id="name" autocomplete="off" maxlength="16" placeholder="3 to 16 letters, numbers or _" spellcheck="false">
       <p class="err" id="nameErr" hidden>Use 3 to 16 letters, numbers or underscores.</p>
       <label class="f">Body</label>
       <div class="bodies">
@@ -209,9 +209,9 @@ body[data-scene=lobby] #touchpad .m{visibility:hidden}
       </div>
       <label class="f">Color</label>
       <div id="swatches"></div>
-      <button id="go" type="submit">Enter the lobby</button>
+      <button id="go" type="button" data-iu-start>Enter the lobby</button>
       <p id="titleNote"></p>
-    </form>
+    </div>
   </div>
 </section>
 
@@ -283,6 +283,7 @@ body[data-scene=lobby] #touchpad .m{visibility:hidden}
         <li><kbd>H</kbd>: this help</li>
       </ul>
     </div>
+    <p><b>On a phone or tablet:</b> drag on the left side to walk, drag on the right side to look, and use the round buttons.</p>
     <p>Trees and ores grow back after a while, but only when nobody is standing on the spot. Lumite only grows on the middle island.</p>
   </div>
 </div>
@@ -303,6 +304,7 @@ body[data-scene=lobby] #touchpad .m{visibility:hidden}
 </script>
 <script src="js/config.js"></script>
 <script src="js/util.js"></script>
+<script src="js/wordfilter.js"></script>
 <script src="js/blocks.js"></script>
 <script src="js/world.js"></script>
 <script src="js/worldview.js"></script>

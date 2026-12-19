@@ -55,7 +55,8 @@
       this.bridges = [];           // { cells: [[x,y,z]...], at }
       this.replayed = {};
       this.started = false; this.over = false;
-      this.startAt = Date.now() + C.COUNTDOWN_S * 1000;
+      this.startAt = Date.now() + (info.practice ? 0 : C.COUNTDOWN_S * 1000);   // practice starts right away
+      this.gen = from ? (from.hostGen || 0) + 1 : 0;   // how many times this match has changed host
 
       if (from) this.takeOver(from);
       this.unsub = room.onPeers(ch => this.onPeers(ch.peers));
@@ -89,6 +90,7 @@
         if (p && Array.isArray(rq)) for (const r of rq) p.lastReq = Math.max(p.lastReq, r[0]);
       }
       this.push(['host', BB.net.myPeer]);
+      this.room.presence({ hs: this.gen });   // tell everyone I run the match now
     }
 
     stop() { clearInterval(this.timer); if (this.unsub) this.unsub(); }
@@ -330,7 +332,7 @@
     }
 
     checkWin() {
-      if (this.over) return;
+      if (this.over || this.info.practice) return;   // practice has no opponents, so nobody can win it
       const left = this.players.filter(p => !p.out);
       if (left.length <= 1) { this.over = true; this.push(['win', left.length ? left[0].slot : -1]); }
     }

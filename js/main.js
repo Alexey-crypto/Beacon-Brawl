@@ -90,7 +90,14 @@
   // Title screen: choose a name, a body and a color.
   // ---------------------------------------------------------------------------
   let profile = { name: '', body: 'blocky', color: COLORS[0] };
-  try { Object.assign(profile, JSON.parse(localStorage.getItem('bb-profile') || '{}')); } catch (_) {}
+  // Load the saved look. Only known values are accepted.
+  function loadProfile() {
+    let p = {};
+    try { p = JSON.parse(BB.store.get('bb-profile') || '{}') || {}; } catch (_) {}
+    profile.name = BB.util.cleanName(p.name);
+    if (p.body === 'round' || p.body === 'blocky') profile.body = p.body;
+    if (COLORS.includes(p.color)) profile.color = p.color;
+  }
 
   function drawChoices() {
     $('swatches').innerHTML = COLORS.map(c => `<button type="button" class="sw${c === profile.color ? ' on' : ''}" style="background:${c}" data-c="${c}" aria-label="Color ${c}"></button>`).join('');
@@ -100,16 +107,21 @@
 
   function boot() {
     if (typeof THREE === 'undefined') { $('titleNote').textContent = 'Could not load the 3D library. Check your internet connection and reload.'; return; }
+    loadProfile();
     $('name').value = profile.name || '';
     drawChoices();
     $('titleNote').textContent = window.claude ? 'Everyone who has this page open right now can join you.' : 'Local test mode: open this page in 4 windows on this computer to play a match.';
-    $('start').onsubmit = async (e) => {
-      e.preventDefault();
+    if (BB.arena) BB.arena.titleScreen();   // IU Arena version only
+    // A plain button instead of a web form: some sites that show games inside
+    // a frame switch forms off, and then a form button does nothing.
+    $('name').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('go').click(); } };
+    $('go').onclick = async () => {
+      if (BB.game || $('go').disabled) return;
       const n = BB.util.cleanName($('name').value);
       if (!n) { $('nameErr').hidden = false; $('name').focus(); return; }
       $('nameErr').hidden = true;
       profile.name = n;
-      try { localStorage.setItem('bb-profile', JSON.stringify(profile)); } catch (_) {}
+      BB.store.set('bb-profile', JSON.stringify(profile));
       BB.audio.unlock();
       // Capture the mouse right away (the cursor disappears and the mouse
       // turns the camera). This must happen during the click, so it is here.
@@ -118,13 +130,19 @@
       try { const p = $('game').requestPointerLock(); if (p && p.catch) p.catch(() => { BB._lockFailed = true; }); } catch (_) { BB._lockFailed = true; }
       $('go').disabled = true; $('go').textContent = 'Connecting…';
       await BB.net.connect();
+      try { BB.game = new BB.Game(profile); } catch (err) {
+        console.error(err);
+        $('go').disabled = false; $('go').textContent = 'Try again';
+        $('titleNote').textContent = 'The 3D view could not start. Close other tabs or try another browser.';
+        return;
+      }
       $('title').hidden = true;
-      BB.game = new BB.Game(profile);
       BB.audio.play('enter');
       let helped = false;
       try { helped = !!sessionStorage.getItem('bb-helped'); sessionStorage.setItem('bb-helped', '1'); } catch (_) {}
       if (!helped) BB.hud.help(true);
     };
   }
-  boot();
+  // Saved settings may take a moment to arrive (IU Arena); then show the title.
+  if (BB.store.ready) BB.store.ready.then(boot); else boot();
 })();

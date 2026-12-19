@@ -3,3 +3,5 @@ docs/
 Beacon-Brawl.zip
 # Mac folder files
 .DS_Store
+# Test tools
+.venv/

@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Beacon Brawl</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-scene="title">
+<canvas id="game" tabindex="0"></canvas>
+
+<!-- ===================== Title screen ===================== -->
+<section id="title">
+  <canvas id="stars"></canvas>
+  <div class="card">
+    <div class="art" aria-hidden="true">
+      <!-- A floating island with a Beacon beam, drawn in SVG -->
+      <svg viewBox="0 0 400 400">
+        <defs>
+          <linearGradient id="beam" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ab4ff" stop-opacity="0"/><stop offset="1" stop-color="#5ab4ff" stop-opacity=".85"/></linearGradient>
+          <linearGradient id="rock" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6a5e8c"/><stop offset="1" stop-color="#2a2342"/></linearGradient>
+          <radialGradient id="glow"><stop offset="0" stop-color="#4ff0dc" stop-opacity=".55"/><stop offset="1" stop-color="#4ff0dc" stop-opacity="0"/></radialGradient>
+        </defs>
+        <circle cx="200" cy="200" r="190" fill="url(#glow)"/>
+        <rect x="236" y="0" width="16" height="176" fill="url(#beam)"/>
+        <!-- underside: a bowl stepping down to one block -->
+        <g fill="url(#rock)">
+          <rect x="70" y="222" width="260" height="20"/><rect x="90" y="242" width="220" height="20"/><rect x="110" y="262" width="180" height="20"/>
+          <rect x="135" y="282" width="130" height="20"/><rect x="160" y="302" width="80" height="20"/><rect x="180" y="322" width="40" height="20"/><rect x="190" y="342" width="20" height="20"/>
+        </g>
+        <g fill="#ff8a3a"><rect x="112" y="248" width="10" height="10"/><rect x="250" y="288" width="10" height="10"/></g>
+        <g fill="#c08aff"><rect x="200" y="308" width="10" height="10"/></g>
+        <g fill="#ffd23a"><rect x="282" y="250" width="10" height="10"/></g>
+        <rect x="70" y="204" width="260" height="20" fill="#7a5a3a"/>
+        <rect x="70" y="196" width="260" height="10" fill="#62a84e"/>
+        <!-- trading tent (striped cloth) -->
+        <path d="M100 196 L132 140 L164 196Z" fill="#e8dcc0"/>
+        <path d="M116 168 L124 154 L124 196 L116 196Z M140 154 L148 168 L148 196 L140 196Z" fill="#a8503a"/>
+        <path d="M124 196 L132 176 L140 196Z" fill="#3a2440"/>
+        <!-- glow crystal -->
+        <path d="M82 196 L86 172 L92 164 L98 172 L100 196Z" fill="#9a58e8"/><path d="M92 164 L98 172 L94 196 L90 196Z" fill="#e0b8ff" opacity=".7"/>
+        <!-- shop counter -->
+        <rect x="176" y="182" width="36" height="14" fill="#c0503c"/>
+        <!-- beacon -->
+        <rect x="226" y="180" width="36" height="16" fill="#2c2545" stroke="#8aa3d1" stroke-width="2"/>
+        <rect x="236" y="164" width="16" height="16" fill="#5ab4ff"/>
+        <!-- tree -->
+        <rect x="292" y="164" width="10" height="32" fill="#6b4a2e"/><rect x="276" y="134" width="42" height="34" fill="#3a8a3a"/>
+        <!-- players -->
+        <rect x="190" y="168" width="10" height="16" fill="#3a7bd5"/><rect x="190" y="160" width="10" height="9" fill="#f0c9a0"/>
+        <!-- light bridge -->
+        <g fill="#8fd8ff" opacity=".7"><rect x="330" y="200" width="16" height="6"/><rect x="348" y="200" width="16" height="6"/><rect x="366" y="200" width="16" height="6"/></g>
+      </svg>
+    </div>
+    <div class="form" id="start">
+      <h1 class="logo">Beacon <span>Brawl</span></h1>
+      <p class="tag">Mine, build and break Beacons on floating islands. While your Beacon is lit, you come back. Last one standing wins.</p>
+      <label class="f" for="name">Your name</label>
+      <input id="name" autocomplete="off" maxlength="16" placeholder="3 to 16 letters, numbers or _" spellcheck="false">
+      <p class="err" id="nameErr" hidden>Use 3 to 16 letters, numbers or underscores.</p>
+      <label class="f">Body</label>
+      <div class="bodies">
+        <label><input type="radio" name="body" value="blocky"> Blocky</label>
+        <label><input type="radio" name="body" value="round"> Round</label>
+      </div>
+      <label class="f">Color</label>
+      <div id="swatches"></div>
+      <button id="go" type="button" data-iu-start>Enter the lobby</button>
+      <p id="titleNote"></p>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== In-game HUD ===================== -->
+<div id="hud" hidden>
+  <div class="pill" id="clock"></div>
+  <div class="pill" id="net"></div>
+  <button id="musicBtn" aria-label="Music on or off (M)">&#9835;</button>
+  <button id="helpBtn" aria-label="How to play">?</button>
+  <div id="beacons"></div>
+  <div id="feed"></div>
+  <div id="cross"></div>
+  <div id="prompt" hidden></div>
+  <div id="toast" hidden></div>
+  <div id="banner" hidden><div id="bannerTitle"></div><p id="bannerSub"></p><button id="toLobby" hidden>Back to the lobby</button></div>
+  <div id="queue" hidden><span id="queueText"></span><button id="leaveQueue">Leave queue</button></div>
+  <div id="bottom">
+    <div id="tip"></div>
+    <div id="power"></div>
+    <div id="vitals"><span id="armor"></span><div id="hp"><div id="hpFill"></div></div><span id="hpText"></span></div>
+    <div id="res"></div>
+    <div id="hotbar"></div>
+  </div>
+  <div id="touchpad">
+    <button data-act="power" class="m">Power</button><button data-act="bridge" class="m">Bridge</button><button data-act="shop" class="m">Shop</button>
+    <button data-act="shape" class="m">Shape</button><button data-act="place" class="m">Place</button><button data-act="mine" class="big m">Hit</button>
+    <button data-act="view">View</button><button data-act="sprint">Sprint</button><button data-act="crouch">Crouch</button><button data-act="jump" class="big">Jump</button>
+  </div>
+</div>
+<div id="stick" hidden><div id="knob"></div></div>
+<div id="hurt"></div>
+<div id="underwater"></div>
+<div id="whiteout"></div>
+
+<!-- ===================== Shop ===================== -->
+<div class="panel" id="shop" hidden>
+  <div role="dialog" aria-labelledby="shopTitle">
+    <div class="ph"><h2 id="shopTitle">Shop</h2><button class="x" id="shopClose">Close (E)</button></div>
+    <div id="shopRes"></div>
+    <div id="shopBody"></div>
+  </div>
+</div>
+
+<!-- ===================== Help ===================== -->
+<div class="panel" id="help" hidden>
+  <div role="dialog" aria-labelledby="helpTitle">
+    <div class="ph"><h2 id="helpTitle">How to play</h2><button class="x" id="helpClose">Got it</button></div>
+    <p>Walk to the blue <b>Normal</b> portal in the lobby and step on its glowing pad. When 4 real players are in the queue, a 15-second countdown starts and everyone teleports to their own island.</p>
+    <p><b>Goal:</b> break the other players' Beacons, then knock them off. While your Beacon is lit you respawn. Once it breaks, your next knockout puts you out. The last player standing wins.</p>
+    <div class="cols">
+      <ul>
+        <li><kbd>W A S D</kbd> or arrows: walk</li>
+        <li>Double-tap <kbd>W</kbd> (keep holding it) or hold <kbd>R</kbd>: sprint</li>
+        <li><kbd>Space</kbd>: jump</li>
+        <li>Hold <kbd>Shift</kbd> or <kbd>C</kbd>: crouch (slower, and you will not walk off edges)</li>
+        <li>In water: hold <kbd>Space</kbd> to swim up, <kbd>Shift</kbd> to dive. Swim into an edge with <kbd>Space</kbd> held to climb out.</li>
+        <li>Click the game to capture the mouse, then move it to look (<kbd>Esc</kbd> frees it). If your browser will not capture it, just move the mouse to look, and hold it near the left or right edge to keep turning</li>
+        <li><b>Left button</b> (hold): mine blocks, hit players and Beacons</li>
+        <li><b>Right button</b>: place a block</li>
+        <li><kbd>1</kbd>–<kbd>9</kbd> or the wheel: choose an item</li>
+      </ul>
+      <ul>
+        <li><kbd>Q</kbd>: change block shape (cube, rounded, capsule, ramp, half)</li>
+        <li><kbd>E</kbd>: open the shop at your counter</li>
+        <li><kbd>B</kbd>: light bridge (1 Crystal or Lumite, fades after 20 s)</li>
+        <li><kbd>F</kbd>: Copper speed burst. Silver: double jump. Gold: harder hits. Crystal: hold <kbd>Space</kbd> to glide. Hold the ore to use its power.</li>
+        <li><kbd>V</kbd>: switch between first person and third person</li>
+        <li><kbd>M</kbd> or the &#9835; button: music on or off</li>
+        <li><kbd>H</kbd>: this help</li>
+      </ul>
+    </div>
+    <p><b>On a phone or tablet:</b> drag on the left side to walk, drag on the right side to look, and use the round buttons.</p>
+    <p>Trees and ores grow back after a while, but only when nobody is standing on the spot. Lumite only grows on the middle island.</p>
+  </div>
+</div>
+
+<script src="three.min.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
