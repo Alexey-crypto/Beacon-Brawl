@@ -3116,7 +3116,8 @@ BB.music = {
       this.peerFns = new Set();
       this.snap = Object.freeze([]);
       this.pendingChange = { joined: [], left: [], updated: [] };
-      this.makeWire = makeWire || (n => new BroadcastChannel('beacon-brawl:' + n));
+      this.makeWire = makeWire || (n => typeof BroadcastChannel === 'function' ? new BroadcastChannel('beacon-brawl:' + n)
+        : { onmessage: null, postMessage() {}, close() {} });   // a browser without it: you can still walk around alone
       this.ch = this.makeWire(name);
       this.ch.onmessage = (e) => this.recv(e.data);
       this.alive = true;
@@ -3202,6 +3203,7 @@ BB.music = {
 
   BB.net = {
     mode: 'offline',      // 'online' | 'local' | 'offline'
+    offlineText: 'Matches can\'t start here: this browser can\'t connect to other players.',   // shown on the pads while offline
     room: null,           // the lobby room (everyone)
     canHost: false,       // may this player run a match (send messages)?
     myPeer: TAB_ID,
@@ -4292,6 +4294,8 @@ BB.music = {
     // Join the queue of a mode (or switch to it), and leave it again.
     joinQueue(mode = 'normal', at) {
       if (this.pending || !BB.openMode(mode) || (this.queued && this.queueMode === mode)) return;
+      // Nobody else can ever join here, so say so instead of letting you wait forever.
+      if (BB.net.mode === 'offline') { BB.hud.toast(BB.net.offlineText); BB.audio.play('deny'); return; }
       this.queued = true; this.queueMode = mode; this.queuedAt = at || Date.now();
       BB.audio.play('queue');
       this.share();
@@ -4564,7 +4568,7 @@ BB.music = {
       // Near a parkour course? Each course has an area around it.
       const near = lobby.map.trophies.find(T => Math.hypot(P.x - T.area[0], P.z - T.area[1]) < T.area[2]);
       this.prompt(lobby.pending ? '' : near ? (lobby.trophyArmed ? near.hint : 'Trophy claimed! Jump down and climb again to win another')
-        : lobby.queued ? '' : nearPad ? (nearPad.mode.open ? 'Step on the glowing pad to join ' + nearPad.mode.name + ' (' + nearPad.mode.n + ' players' + (waiting(nearPad.mode) || '') + ')' : nearPad.mode.name + ' opens in a later update') : 'Red portal: 1v1 Duels · Blue portal: Normal');
+        : lobby.queued ? '' : BB.net.mode === 'offline' ? 'Matches can\'t start on this page' : nearPad ? (nearPad.mode.open ? 'Step on the glowing pad to join ' + nearPad.mode.name + ' (' + nearPad.mode.n + ' players' + (waiting(nearPad.mode) || '') + ')' : nearPad.mode.name + ' opens in a later update') : 'Red portal: 1v1 Duels · Blue portal: Normal');
     },
 
     // ---- match -----------------------------------------------------------------
@@ -4801,7 +4805,7 @@ BB.music = {
     const row = document.createElement('div'); row.className = 'nameRow';
     input.replaceWith(row); row.append(input, b);
     $('titleNote').textContent = (progress.visits ? 'Welcome back! Parkour trophies: ' + progress.trophies + '. ' : '') +
-      (iu ? 'Online: 1v1 needs 2 players, Normal needs 4. You can practice alone any time.' : 'Online play works on IU Arena. Here you can practice alone.');
+      (iu ? 'Online: 1v1 needs 2 players, Normal needs 4. You can practice alone any time.' : 'Practice only: ' + net.offlineText);
   }
 
   // ---------------------------------------------------------------------------
@@ -4931,6 +4935,10 @@ BB.music = {
     setInterval(() => hub.flush(), SEND_EVERY_MS);
     return true;
   }
+  // Opened outside IU Arena, for example as the arena/ page on GitHub Pages.
+  if (!iu) BB.net.offlineText = /\/arena\/(index\.html)?$/.test(location.pathname)
+    ? 'Matches can\'t start on this page. To play Duels or Normal, use the link without "arena/" at the end.'
+    : 'Matches can\'t start on this page, only on IU Arena. You can practice alone here.';
   const quietWire = () => ({ onmessage: null, postMessage() {}, close() {} });   // practice: nobody else listens
   const net = BB.net, LocalRoom = net.LocalRoom, joinNormal = net.joinMatchRoom;
   net.connect = async function () {

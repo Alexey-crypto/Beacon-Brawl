@@ -63,6 +63,8 @@
     // Join the queue of a mode (or switch to it), and leave it again.
     joinQueue(mode = 'normal', at) {
       if (this.pending || !BB.openMode(mode) || (this.queued && this.queueMode === mode)) return;
+      // Nobody else can ever join here, so say so instead of letting you wait forever.
+      if (BB.net.mode === 'offline') { BB.hud.toast(BB.net.offlineText); BB.audio.play('deny'); return; }
       this.queued = true; this.queueMode = mode; this.queuedAt = at || Date.now();
       BB.audio.play('queue');
       this.share();

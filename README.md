@@ -46,6 +46,7 @@ What is different there:
 
 - **Names** are picked from a ready-made list ("New name" button), because children see each other's names.
 - **Practice alone** (P, or the button in the lobby): your own island without opponents, while you wait. A real match still needs 2 players (Duels) or 4 (Normal), and there are no bots.
+- **Outside IU Arena** (for example the `arena/` page on GitHub Pages) it is practice only. The pads say that matches can't start there instead of queueing you.
 - **Online play** goes through Arena's room (up to 8 players). If your connection drops for a moment, you come back into the match.
 - **Progress** (trophies, visits, look, view, music) is saved in Arena under `progress.v1`.
 

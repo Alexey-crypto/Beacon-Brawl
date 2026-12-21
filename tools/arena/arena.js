@@ -111,7 +111,7 @@
     const row = document.createElement('div'); row.className = 'nameRow';
     input.replaceWith(row); row.append(input, b);
     $('titleNote').textContent = (progress.visits ? 'Welcome back! Parkour trophies: ' + progress.trophies + '. ' : '') +
-      (iu ? 'Online: 1v1 needs 2 players, Normal needs 4. You can practice alone any time.' : 'Online play works on IU Arena. Here you can practice alone.');
+      (iu ? 'Online: 1v1 needs 2 players, Normal needs 4. You can practice alone any time.' : 'Practice only: ' + net.offlineText);
   }
 
   // ---------------------------------------------------------------------------
@@ -241,6 +241,10 @@
     setInterval(() => hub.flush(), SEND_EVERY_MS);
     return true;
   }
+  // Opened outside IU Arena, for example as the arena/ page on GitHub Pages.
+  if (!iu) BB.net.offlineText = /\/arena\/(index\.html)?$/.test(location.pathname)
+    ? 'Matches can\'t start on this page. To play Duels or Normal, use the link without "arena/" at the end.'
+    : 'Matches can\'t start on this page, only on IU Arena. You can practice alone here.';
   const quietWire = () => ({ onmessage: null, postMessage() {}, close() {} });   // practice: nobody else listens
   const net = BB.net, LocalRoom = net.LocalRoom, joinNormal = net.joinMatchRoom;
   net.connect = async function () {

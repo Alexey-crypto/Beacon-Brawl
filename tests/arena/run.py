@@ -15,7 +15,7 @@ import playwright
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 ARENA = ROOT / 'arena'
-SUITES = ['launch', 'saves', 'play', 'touch', 'online2', 'match4', 'takeover', 'original', 'controls', 'leavers', 'duel', 'duel2', 'still']
+SUITES = ['launch', 'saves', 'play', 'touch', 'online2', 'match4', 'takeover', 'original', 'controls', 'leavers', 'duel', 'duel2', 'still', 'offline']
 problems = []
 
 def check(ok, text):

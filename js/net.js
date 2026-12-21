@@ -36,7 +36,8 @@
       this.peerFns = new Set();
       this.snap = Object.freeze([]);
       this.pendingChange = { joined: [], left: [], updated: [] };
-      this.makeWire = makeWire || (n => new BroadcastChannel('beacon-brawl:' + n));
+      this.makeWire = makeWire || (n => typeof BroadcastChannel === 'function' ? new BroadcastChannel('beacon-brawl:' + n)
+        : { onmessage: null, postMessage() {}, close() {} });   // a browser without it: you can still walk around alone
       this.ch = this.makeWire(name);
       this.ch.onmessage = (e) => this.recv(e.data);
       this.alive = true;
@@ -122,6 +123,7 @@
 
   BB.net = {
     mode: 'offline',      // 'online' | 'local' | 'offline'
+    offlineText: 'Matches can\'t start here: this browser can\'t connect to other players.',   // shown on the pads while offline
     room: null,           // the lobby room (everyone)
     canHost: false,       // may this player run a match (send messages)?
     myPeer: TAB_ID,

@@ -373,6 +373,28 @@ const suites = {
     check(!errors.length, 'no errors ' + [...new Set(errors)].slice(0, 5).join(' | '));
   },
 
+  // Pages where nobody else can join: the pads say so, and you never wait in a queue.
+  async offline(b) {
+    const errors = [], open = async (url, before, size) => {
+      const ctx = await b.newContext({ viewport: size || { width: 900, height: 600 } }), p = await ctx.newPage(); p.on('pageerror', e => errors.push(e.message));
+      if (before) await p.addInitScript(before);
+      await p.goto(process.env.SITE + url); if (!/arena/.test(url)) await p.fill('#name', 'Tester'); const note = await p.textContent('#titleNote');
+      await p.click('#go'); await p.waitForFunction(() => window.BB && BB.game); await p.evaluate(() => BB.hud.help(false)); await sleep(300); return [p, note];
+    };
+    const pad = async (p, id) => { await p.evaluate(id => { const L = BB.game.lobby, d = L.map.pads.find(d => d.mode.id === id); document.getElementById('toast').textContent = ''; L.player.teleport(d.x, 1, d.z, 0); }, id); await sleep(500); return p.evaluate(() => ({ said: document.getElementById('toast').textContent, prompt: document.getElementById('prompt').textContent, waits: BB.game.lobby.queued || !document.getElementById('queue').hidden })); };
+    const [a, note] = await open('arena/index.html');
+    check(/Practice only: Matches can't start.*without "arena\/"/.test(note), 'the arena/ page says it before you enter: ' + note);
+    for (const id of ['duels', 'normal']) { const r = await pad(a, id); check(/can't start on this page.*without "arena\/"/.test(r.said) && /can't start/.test(r.prompt) && !r.waits, 'the ' + id + ' pad says that matches cannot start, and does not queue you'); }
+    await shot(a, 'offline-pad'); await a.keyboard.press('p');
+    check(await until(() => a.evaluate(() => !!(BB.game.match && BB.game.match.info.practice)), 8000), 'practice still works there');
+    const [c] = await open('arena/index.html', null, { width: 390, height: 844 }); await pad(c, 'duels'); await shot(c, 'offline-pad-phone');
+    const box = await c.evaluate(() => { const r = document.getElementById('toast').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.width > 0; }); check(box, 'the message fits on a phone');
+    const [n] = await open('index.html', () => { delete window.BroadcastChannel; }); const r = await pad(n, 'duels');
+    check(/browser can't connect/.test(r.said) && !r.waits, 'the normal version says it too when the browser cannot connect windows');
+    const [ok] = await open('index.html'); const w = await pad(ok, 'duels'); check(w.waits && !/can't/.test(w.said + w.prompt), 'where matches work, the pad still queues you');
+    check(!errors.length, 'no errors ' + errors.join(' | '));
+  },
+
   // Players leave at bad moments (normal version, 5 windows).
   async leavers(b) {
     const ctx = await b.newContext({ viewport: { width: 700, height: 500 } }), errors = [], pages = [];
