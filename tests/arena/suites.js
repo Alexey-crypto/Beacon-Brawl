@@ -447,8 +447,13 @@ const suites = {
       m.slot = tool === 'pickaxe' ? 1 : 0; for (let k = 0; k < 9 && BB.HOTBAR[m.slot] !== tool && tool === 'pickaxe'; k++) m.slot = k;
       const eye = P.box.y + P.box.h - .15, dx = x + .5 - P.box.x, dy = y + .5 - eye, dz = z + .5 - P.box.z; P.camYaw = Math.atan2(-dx, -dz); P.camPitch = -Math.atan2(dy, Math.hypot(dx, dz)); await wait(120);
       const t0 = performance.now(); inp.mining = true; while (W.get(x, y, z) && performance.now() - t0 < 15000) await wait(20); inp.mining = false; return (performance.now() - t0) / 1000; }, [shape, tool]);
-    const t = {}; for (const [n, tool] of [['cube', 'pickaxe'], ['copper', 'pickaxe'], ['silver', 'pickaxe'], ['crystal', 'pickaxe'], ['copper', 'hand']]) t[n + ' ' + tool] = +(await time(n, tool)).toFixed(2);
-    check(t['cube pickaxe'] > .4 && t['cube pickaxe'] < 1 && t['copper pickaxe'] > 1.1 && t['copper pickaxe'] < 2 && t['silver pickaxe'] > 2.4 && t['silver pickaxe'] < 3.4 && t['crystal pickaxe'] > 4.8 && t['crystal pickaxe'] < 6 && t['copper hand'] > 2.4 && t['copper hand'] < 3.4, 'each block is tougher than the last, in seconds: ' + JSON.stringify(t));
+    // Seconds each one should take. A busy computer can only make it slower, so a slow result is measured
+    // again (3 times at most). Too fast is always wrong.
+    const t = {}, wrong = []; for (const [n, tool, want] of [['cube', 'pickaxe', .3], ['copper', 'pickaxe', .72], ['silver', 'pickaxe', 1.5], ['crystal', 'pickaxe', 3], ['copper', 'hand', 1.5]]) {
+      let s = 99; for (let k = 0; k < 3 && s > want + .5; k++) s = await time(n, tool);
+      t[n + ' ' + tool] = +s.toFixed(2); if (s < want - .05 || s > want + .5) wrong.push(n);
+    }
+    check(!wrong.length, 'each block is tougher than the last, in seconds: ' + JSON.stringify(t));
     // A cheater who skips the waiting gets nothing.
     const cheat = await o.evaluate(async () => { const m = BB.game.match, i = m.myIsland(), c = i.beacon, wait = ms => new Promise(r => setTimeout(r, ms)); m.slot = 3; m.request('place', c[0], 3, c[2], BB.B.CRBLOCK); await wait(400); const there = m.world.get(c[0], 3, c[2]); for (let k = 0; k < 6; k++) { m.request('mine', c[0], 3, c[2]); await wait(150); } m.request('dig', c[0], 3, c[2]); await wait(300); m.request('mine', c[0], 3, c[2]); await wait(400); return [there, m.world.get(c[0], 3, c[2])]; });
     check(cheat[0] === cheat[1] && cheat[0] > 0 && await same(), 'a cheat that skips the breaking time does not work');
@@ -695,12 +700,14 @@ async function practice(b, touch) {
   check(await until(async () => /^practice at/.test(await hook(f, 'state'))), 'practice starts');
   await until(() => f.evaluate(() => BB.game.match.started && document.getElementById('banner').hidden)); await sleep(400); await shot(page, 'practice-' + kind);
   if (touch) await press('[data-act=view]'); else await page.keyboard.press('v');
+  await f.evaluate(() => { const B = BB.game.match.bits, u = B.update; window.flew = 0; B.update = function (dt) { u.call(this, dt); flew = Math.max(flew, this.mesh.visible ? this.mesh.count : 0); }; });
   for (let i = 0; i < 4; i++) {
     const want = await wood(f) + 1; await toTree(f); await sleep(250);
     if (touch) { const r = await f.locator('[data-act=mine]').boundingBox(); const c = await page.context().newCDPSession(page); await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: r.x + 20, y: r.y + 20 }] }); await until(async () => await wood(f) >= want, 8000); await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); }
     else { const s = await page.viewportSize(); await page.mouse.move(s.width / 2, s.height / 2); await f.evaluate(() => { BB.game.match.player.camPitch = 0; }); await toTree(f); await page.mouse.down(); if (!i) { await sleep(350); await shot(page, 'mining'); } await until(async () => await wood(f) >= want, 8000); await page.mouse.up(); }
   }
   check(await wood(f) >= 4, 'holding ' + (touch ? 'Hit' : 'the mouse button') + ' breaks logs: ' + await wood(f) + ' wood');
+  await sleep(1100); check(await f.evaluate(() => flew >= 10 && !BB.game.match.bits.list.length), 'small pieces fly off a broken block, and disappear again');
   // Ore powers still work with a held jump (the ore is only given on this screen).
   const give = (id, slot) => f.evaluate(([id, slot]) => { const m = BB.game.match; m.myInv()[id] = 1; m.slot = slot; const i = m.map.islands[0]; m.player.teleport(i.spawn[0], i.spawn[1], i.spawn[2], 0); }, [id, slot]);
   await give('ag', 5); await sleep(500);

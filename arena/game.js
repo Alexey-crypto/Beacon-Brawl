@@ -46,6 +46,7 @@ BB.CONFIG = {
   ISLAND_GAP: 12,              // empty void between a player island and the middle island
   LOBBY_ISLAND_WIDTH: 52,      // the walkable lobby hub
   VOID_Y: -45,                 // falling below this height counts as falling into the void
+  MINE_TIME: 0.6,              // all blocks: 1 = the times in blocks.js, 0.6 = 40% less time, lower = faster
   TERRAIN_BREAKABLE: true,     // open decision: grass/dirt/stone/sand can be broken (they never respawn)
 
   // ---- Resources ----------------------------------------------------------
@@ -310,11 +311,11 @@ BB.store = {
     CUBLOCK: 45, AGBLOCK: 46, CRBLOCK: 47,
   };
 
-  // mine: [seconds by hand, seconds with a pickaxe]. null = cannot be broken.
+  // mine: [seconds by hand, seconds with a pickaxe], times MINE_TIME in config.js. null = cannot be broken.
   // drop: which resource you get. respawn: does it grow back ('wood', 'ore', 'lumite').
   // kind: terrain (never respawns), resource, structure (base buildings), player (placed blocks).
   const D = [];
-  const def = (id, o) => { D[id] = Object.assign({ id, shape: 'cube', solid: true, see: true, transparent: false, mine: null, drop: null, respawn: null, kind: 'structure' }, o); };
+  const def = (id, o) => { D[id] = Object.assign({ id, shape: 'cube', solid: true, see: true, transparent: false, mine: null, drop: null, respawn: null, kind: 'structure' }, o); if (o.mine) D[id].mine = o.mine.map(t => t * BB.CONFIG.MINE_TIME); };
 
   def(B.AIR,        { name: 'Air', shape: 'none', solid: false, see: false });
   def(B.GRASS,      { name: 'Grass', tex: { top: 'grass_top', side: 'grass_side', bottom: 'dirt' }, mine: [0.5, 0.3], kind: 'terrain' });
@@ -744,6 +745,17 @@ BB.store = {
     t.magFilter = THREE.NearestFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     return t;
+  };
+  // A few colors of a block's side, for the pieces that fly off when it breaks.
+  const bits = {};
+  BB.tileColors = function (id) {
+    const name = BB.BLOCKS[id] && BB.BLOCKS[id].tex ? BB.faceTile(id, 'side') : null, t = TILE[name];
+    if (!t) return null;
+    if (!bits[name]) {
+      const d = gc.getImageData(t.col * SLOT + GUT, t.row * SLOT + GUT, S, S).data;
+      bits[name] = [18, 45, 77, 101, 134, 162, 199, 230].map(i => new THREE.Color(d[i * 4] / 255, d[i * 4 + 1] / 255, d[i * 4 + 2] / 255));
+    }
+    return bits[name];
   };
   // A small picture of one tile, used for hotbar icons.
   BB.tileDataURL = function (name, size = 32) {
@@ -1901,8 +1913,10 @@ BB.Sky = class {
   constructor(scene, opts = {}) {
     this.scene = scene;
     this.extent = opts.extent || 40;
-    this.NIGHT = new THREE.Color(0x0c0a1d);
-    this.DAY = new THREE.Color(0x7fb2ea);
+    this.NIGHT = new THREE.Color(0x181540);
+    this.DAY = new THREE.Color(0x9cc6f0);
+    this.DUSK = new THREE.Color(0xc98a86);   // sunrise and sunset
+    this.SUN_LOW = new THREE.Color(0xffa45c); this.SUN_HIGH = new THREE.Color(0xfff1dd);
     this.col = this.DAY.clone();
     scene.background = this.col;
     scene.fog = new THREE.Fog(this.col, opts.fogNear || 120, opts.fogFar || 320);
@@ -1919,6 +1933,24 @@ BB.Sky = class {
     scene.add(sun); scene.add(sun.target);
     this.moon = new THREE.DirectionalLight(0x8fa8ff, 0.25);
     scene.add(this.moon);
+
+    // The sky itself: a huge ball around you. It is deep blue above, lighter at the horizon,
+    // and warm around the sun when the sun is low. The graphics card works out the colors.
+    this.skyU = { top: { value: new THREE.Color() }, low: { value: new THREE.Color() }, edge: { value: this.col }, glow: { value: new THREE.Color() }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, dusk: { value: 0 }, day: { value: 1 } };
+    this.dome = new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 20), new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false, uniforms: this.skyU,
+      vertexShader: 'varying vec3 vDir;\nvoid main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform vec3 top, low, edge, glow, sunDir; uniform float dusk, day; varying vec3 vDir;
+        void main() {
+          vec3 d = normalize(vDir); float s = max(dot(d, sunDir), 0.0);
+          vec3 c = d.y > 0.0 ? mix(edge, top, pow(min(d.y * 1.3, 1.0), 0.6)) : mix(edge, low, smoothstep(0.0, 0.7, -d.y));
+          c = mix(c, glow, dusk * pow(s, 3.0) * pow(1.0 - abs(d.y), 3.0) * 0.85);   // the colored band at sunrise and sunset
+          c += glow * day * (pow(s, 24.0) * 0.16 + pow(s, 220.0) * 0.3);              // a soft shine around the sun
+          c += fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) / 255.0 - 0.002;   // hides stripes
+          gl_FragColor = vec4(c, 1.0);
+        }` }));
+    this.dome.renderOrder = -10; this.dome.frustumCulled = false;
+    scene.add(this.dome);
 
     // Stars: dots on a huge sphere all around (above and below).
     const pts = [];
@@ -1943,6 +1975,7 @@ BB.Sky = class {
     [[-8, 6, 7], [9, -4, 5], [3, 10, 4]].forEach(v => { const c = disc(v[2], 0xc4cae6, 1); c.position.set(v[0], v[1], 0.5); this.moonG.add(c); });
     scene.add(this.sunG); scene.add(this.moonG);
 
+    this.c2 = new THREE.Color();   // only for calculating
     this.night = 0;        // 0 = full day, 1 = full night (others read this)
     this.beams = [];       // Beacon beam materials, brighter at night
     this.lamps = [];       // point lights that switch on at night
@@ -1996,16 +2029,23 @@ BB.Sky = class {
     const a = tod * Math.PI * 2, sx = Math.cos(a), sy = Math.sin(a);
     const f = Math.max(0, Math.min(1, sy * 2.2 + 0.25));   // how "day" it is
     this.night = 1 - f;
-    this.col.copy(this.NIGHT).lerp(this.DAY, f);
+    const dusk = Math.max(0, 1 - Math.abs(sy - 0.05) / 0.35);   // 1 = the sun is right at the horizon
+    this.col.copy(this.NIGHT).lerp(this.DAY, f).lerp(this.DUSK, dusk * 0.45);
+    const U = this.skyU;
+    U.top.value.setHex(0x070614).lerp(this.c2.setHex(0x3f7fd6), f);
+    U.low.value.setHex(0x05040f).lerp(this.c2.setHex(0x5f95d8), f);
+    U.glow.value.copy(this.SUN_HIGH).lerp(this.SUN_LOW, Math.min(1, dusk * 1.3));
+    U.dusk.value = dusk; U.day.value = Math.min(1, Math.max(0, sy * 4 + 0.6)); U.sunDir.value.set(sx, sy, 0.27).normalize();
     this.scene.fog.color.copy(this.col);
     const dist = 150;
     this.sun.position.set(focus.x + sx * dist, focus.y + sy * dist, focus.z + dist * 0.3);
     this.sun.target.position.copy(focus);
-    this.sun.intensity = Math.max(0, sy) * 0.8;
+    this.sun.intensity = Math.min(1, Math.max(0, sy) * 1.7) * 0.62;
+    this.sun.color.copy(this.SUN_HIGH).lerp(this.SUN_LOW, dusk);   // warm light when the sun is low
     this.sun.castShadow = sy > 0.05;
     this.moon.position.set(focus.x - sx * dist, focus.y - sy * dist, focus.z - dist * 0.3);
     this.moon.intensity = Math.max(0, -sy) * 0.4;
-    this.hemi.intensity = 0.3 + 0.36 * f;
+    this.hemi.intensity = 0.38 + 0.16 * f;
     this.starMat.opacity = 1 - f;
     for (const m of this.beams) m.opacity = (m.userData.base || 1) * (0.25 + 0.3 * (1 - f));
     for (const l of this.lamps) l.intensity = (l.userData.base || 1) * (0.15 + 0.85 * (1 - f));
@@ -2015,7 +2055,7 @@ BB.Sky = class {
     const cp = camera.position;
     this.sunG.position.set(cp.x + sx * 800, cp.y + sy * 800, cp.z + 220); this.sunG.lookAt(cp); this.sunG.visible = sy > -0.15;
     this.moonG.position.set(cp.x - sx * 800, cp.y - sy * 800, cp.z - 220); this.moonG.lookAt(cp); this.moonG.visible = sy < 0.15;
-    this.stars.position.copy(cp);
+    this.stars.position.copy(cp); this.dome.position.copy(cp);
   }
 };
 
@@ -2203,6 +2243,43 @@ BB.Sky = class {
   // ground that fall into the void when the map crumbles.
   // ---------------------------------------------------------------------------
   const PIECES = 140;
+  // Small pieces that fly off a block when it breaks. One mesh draws all of them.
+  const BITS = 160;
+  BB.Bits = class {
+    constructor(scene, world) {
+      this.world = world; this.list = []; this.m = new THREE.Matrix4(); this.s = new THREE.Vector3(); this.q = new THREE.Quaternion(); this.v = new THREE.Vector3();
+      this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.13, 0.13, 0.13), new THREE.MeshLambertMaterial({ emissive: 0x1a1a1a }), BITS);
+      this.mesh.setColorAt(0, new THREE.Color(1, 1, 1));   // makes room for one color per piece
+      this.mesh.frustumCulled = false; this.mesh.visible = false; scene.add(this.mesh);
+      this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;   // some people get dizzy from moving things
+    }
+    // n pieces of block id fly out of the cell x, y, z.
+    burst(x, y, z, id, n) {
+      const colors = this.calm ? null : BB.tileColors(id);
+      if (!colors) return;
+      const r = () => Math.random() - 0.5;
+      for (let i = 0; i < n; i++) this.list.push({ x: x + 0.5 + r() * 0.8, y: y + 0.5 + r() * 0.8, z: z + 0.5 + r() * 0.8, vx: r() * 4, vy: 1.5 + Math.random() * 2.5, vz: r() * 4, t: 0, end: 0.5 + Math.random() * 0.4, c: colors[Math.floor(Math.random() * colors.length)] });
+      if (this.list.length > BITS) this.list.splice(0, this.list.length - BITS);
+    }
+    update(dt) {
+      this.mesh.visible = this.list.length > 0;
+      if (!this.list.length) return;
+      const solid = (x, y, z) => { const b = BB.BLOCKS[this.world.get(Math.floor(x), Math.floor(y), Math.floor(z))]; return b && b.solid; };
+      this.list = this.list.filter(p => {
+        p.t += dt; p.vy -= 16 * dt;
+        if (solid(p.x, p.y + p.vy * dt - 0.06, p.z)) { p.vy = 0; p.vx *= 0.8; p.vz *= 0.8; } else p.y += p.vy * dt;   // lies on the ground
+        if (!solid(p.x + p.vx * dt, p.y, p.z + p.vz * dt)) { p.x += p.vx * dt; p.z += p.vz * dt; }
+        return p.t < p.end;
+      });
+      this.mesh.count = this.list.length;
+      this.list.forEach((p, i) => {
+        this.m.compose(this.v.set(p.x, p.y, p.z), this.q, this.s.setScalar(Math.min(1, (p.end - p.t) * 4)));   // gets smaller at the end
+        this.mesh.setMatrixAt(i, this.m); this.mesh.setColorAt(i, p.c);
+      });
+      this.mesh.instanceMatrix.needsUpdate = true; this.mesh.instanceColor.needsUpdate = true;
+    }
+  };
+
   BB.EdgeView = class {
     constructor(scene) {
       this.wall = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 60, 72, 1, true),
@@ -3625,7 +3702,7 @@ BB.music = {
     mine(p, x, y, z) {
       const now = Date.now();
       if (now < p.nextMine) return;
-      p.nextMine = now + 120;
+      p.nextMine = now + 60;
       if (!this.near(p, x + 0.5, y + 0.5, z + 0.5, C.MINE_REACH + 1.2)) return;   // a little extra: positions arrive a moment late
       // Only blocks in front of the player. The host is a little more generous
       // than the player's own screen, because positions arrive a moment late.
@@ -4041,6 +4118,7 @@ BB.music = {
       // The endgame: my match clock, and how far from the center the map still exists.
       this.startedAt = 0; this.edge = Infinity; this.stage = 'calm';
       this.edgeView = new BB.EdgeView(this.scene);
+      this.bits = new BB.Bits(this.scene, this.world);
 
       this.unsubs = [
         room.on('ev', m => { if (this.fromHost(m.peer)) this.onBatch(m.data); }),
@@ -4126,6 +4204,7 @@ BB.music = {
           if (this.started && before !== id) {
             // What happened to the block decides the sound; further away is quieter.
             const A = BB.audio, cx = x + 0.5, cy = y + 0.5, cz = z + 0.5;
+            if (!id && before !== B.LIGHT && Math.hypot(cx - A.listener[0], cy - A.listener[1], cz - A.listener[2]) < 30) this.bits.burst(x, y, z, before, 14);
             if (!id) A.at(before === B.LIGHT ? 'fade' : 'break', cx, cy, cz, before);
             else if (id === B.LIGHT) A.at('bridge', cx, cy, cz, id, 24);
             else if (!before && BB.BLOCKS[id].respawn) A.at('grow', cx, cy, cz, id, 14);   // grew back
@@ -4458,7 +4537,7 @@ BB.music = {
             if (this.mineT !== same) { this.mineT = same; this.mineP = 0; if (def.tough) this.request('dig', target.x, target.y, target.z); }
             const time = def.mine[held === 'pickaxe' ? 1 : 0];
             this.mineP += dt / time;
-            if (Math.floor(this.mineP * 5) !== Math.floor((this.mineP - dt / time) * 5)) BB.audio.play('tick', 1, target.id);
+            if (Math.floor(this.mineP * 5) !== Math.floor((this.mineP - dt / time) * 5)) { BB.audio.play('tick', 1, target.id); this.bits.burst(target.x + target.nx * 0.55, target.y + target.ny * 0.55, target.z + target.nz * 0.55, target.id, 2); }
             swinging = (now % 400) < 200;
             if (this.mineP >= 1) { this.request('mine', target.x, target.y, target.z); this.pending.set(k, now); this.mineP = 0; this.mineT = null; }
           } else { this.mineP = 0; this.mineT = null; }   // already asked for this one
@@ -4534,6 +4613,7 @@ BB.music = {
       this.updateEndgame(dt, alive);
       this.midCrystal.rotation.y += dt * 0.8; this.midCrystal.position.y = 4.2 + Math.sin(performance.now() / 600) * 0.25;
       // The sun's shadows follow you, or the middle of the map while you watch.
+      this.bits.update(dt);
       this.sky.update(this.game.camera, out || this.over ? new THREE.Vector3(0, 0, 0) : new THREE.Vector3(P.box.x, P.box.y, P.box.z));
       // Sounds: where your ears are, nature around you, your heartbeat when
       // you are nearly knocked out, and music that gets more exciting when

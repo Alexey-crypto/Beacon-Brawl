@@ -9,8 +9,10 @@ BB.Sky = class {
   constructor(scene, opts = {}) {
     this.scene = scene;
     this.extent = opts.extent || 40;
-    this.NIGHT = new THREE.Color(0x0c0a1d);
-    this.DAY = new THREE.Color(0x7fb2ea);
+    this.NIGHT = new THREE.Color(0x181540);
+    this.DAY = new THREE.Color(0x9cc6f0);
+    this.DUSK = new THREE.Color(0xc98a86);   // sunrise and sunset
+    this.SUN_LOW = new THREE.Color(0xffa45c); this.SUN_HIGH = new THREE.Color(0xfff1dd);
     this.col = this.DAY.clone();
     scene.background = this.col;
     scene.fog = new THREE.Fog(this.col, opts.fogNear || 120, opts.fogFar || 320);
@@ -27,6 +29,24 @@ BB.Sky = class {
     scene.add(sun); scene.add(sun.target);
     this.moon = new THREE.DirectionalLight(0x8fa8ff, 0.25);
     scene.add(this.moon);
+
+    // The sky itself: a huge ball around you. It is deep blue above, lighter at the horizon,
+    // and warm around the sun when the sun is low. The graphics card works out the colors.
+    this.skyU = { top: { value: new THREE.Color() }, low: { value: new THREE.Color() }, edge: { value: this.col }, glow: { value: new THREE.Color() }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, dusk: { value: 0 }, day: { value: 1 } };
+    this.dome = new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 20), new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false, uniforms: this.skyU,
+      vertexShader: 'varying vec3 vDir;\nvoid main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform vec3 top, low, edge, glow, sunDir; uniform float dusk, day; varying vec3 vDir;
+        void main() {
+          vec3 d = normalize(vDir); float s = max(dot(d, sunDir), 0.0);
+          vec3 c = d.y > 0.0 ? mix(edge, top, pow(min(d.y * 1.3, 1.0), 0.6)) : mix(edge, low, smoothstep(0.0, 0.7, -d.y));
+          c = mix(c, glow, dusk * pow(s, 3.0) * pow(1.0 - abs(d.y), 3.0) * 0.85);   // the colored band at sunrise and sunset
+          c += glow * day * (pow(s, 24.0) * 0.16 + pow(s, 220.0) * 0.3);              // a soft shine around the sun
+          c += fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) / 255.0 - 0.002;   // hides stripes
+          gl_FragColor = vec4(c, 1.0);
+        }` }));
+    this.dome.renderOrder = -10; this.dome.frustumCulled = false;
+    scene.add(this.dome);
 
     // Stars: dots on a huge sphere all around (above and below).
     const pts = [];
@@ -51,6 +71,7 @@ BB.Sky = class {
     [[-8, 6, 7], [9, -4, 5], [3, 10, 4]].forEach(v => { const c = disc(v[2], 0xc4cae6, 1); c.position.set(v[0], v[1], 0.5); this.moonG.add(c); });
     scene.add(this.sunG); scene.add(this.moonG);
 
+    this.c2 = new THREE.Color();   // only for calculating
     this.night = 0;        // 0 = full day, 1 = full night (others read this)
     this.beams = [];       // Beacon beam materials, brighter at night
     this.lamps = [];       // point lights that switch on at night
@@ -104,16 +125,23 @@ BB.Sky = class {
     const a = tod * Math.PI * 2, sx = Math.cos(a), sy = Math.sin(a);
     const f = Math.max(0, Math.min(1, sy * 2.2 + 0.25));   // how "day" it is
     this.night = 1 - f;
-    this.col.copy(this.NIGHT).lerp(this.DAY, f);
+    const dusk = Math.max(0, 1 - Math.abs(sy - 0.05) / 0.35);   // 1 = the sun is right at the horizon
+    this.col.copy(this.NIGHT).lerp(this.DAY, f).lerp(this.DUSK, dusk * 0.45);
+    const U = this.skyU;
+    U.top.value.setHex(0x070614).lerp(this.c2.setHex(0x3f7fd6), f);
+    U.low.value.setHex(0x05040f).lerp(this.c2.setHex(0x5f95d8), f);
+    U.glow.value.copy(this.SUN_HIGH).lerp(this.SUN_LOW, Math.min(1, dusk * 1.3));
+    U.dusk.value = dusk; U.day.value = Math.min(1, Math.max(0, sy * 4 + 0.6)); U.sunDir.value.set(sx, sy, 0.27).normalize();
     this.scene.fog.color.copy(this.col);
     const dist = 150;
     this.sun.position.set(focus.x + sx * dist, focus.y + sy * dist, focus.z + dist * 0.3);
     this.sun.target.position.copy(focus);
-    this.sun.intensity = Math.max(0, sy) * 0.8;
+    this.sun.intensity = Math.min(1, Math.max(0, sy) * 1.7) * 0.62;
+    this.sun.color.copy(this.SUN_HIGH).lerp(this.SUN_LOW, dusk);   // warm light when the sun is low
     this.sun.castShadow = sy > 0.05;
     this.moon.position.set(focus.x - sx * dist, focus.y - sy * dist, focus.z - dist * 0.3);
     this.moon.intensity = Math.max(0, -sy) * 0.4;
-    this.hemi.intensity = 0.3 + 0.36 * f;
+    this.hemi.intensity = 0.38 + 0.16 * f;
     this.starMat.opacity = 1 - f;
     for (const m of this.beams) m.opacity = (m.userData.base || 1) * (0.25 + 0.3 * (1 - f));
     for (const l of this.lamps) l.intensity = (l.userData.base || 1) * (0.15 + 0.85 * (1 - f));
@@ -123,6 +151,6 @@ BB.Sky = class {
     const cp = camera.position;
     this.sunG.position.set(cp.x + sx * 800, cp.y + sy * 800, cp.z + 220); this.sunG.lookAt(cp); this.sunG.visible = sy > -0.15;
     this.moonG.position.set(cp.x - sx * 800, cp.y - sy * 800, cp.z - 220); this.moonG.lookAt(cp); this.moonG.visible = sy < 0.15;
-    this.stars.position.copy(cp);
+    this.stars.position.copy(cp); this.dome.position.copy(cp);
   }
 };

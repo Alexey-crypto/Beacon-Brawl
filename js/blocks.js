@@ -20,11 +20,11 @@
     CUBLOCK: 45, AGBLOCK: 46, CRBLOCK: 47,
   };
 
-  // mine: [seconds by hand, seconds with a pickaxe]. null = cannot be broken.
+  // mine: [seconds by hand, seconds with a pickaxe], times MINE_TIME in config.js. null = cannot be broken.
   // drop: which resource you get. respawn: does it grow back ('wood', 'ore', 'lumite').
   // kind: terrain (never respawns), resource, structure (base buildings), player (placed blocks).
   const D = [];
-  const def = (id, o) => { D[id] = Object.assign({ id, shape: 'cube', solid: true, see: true, transparent: false, mine: null, drop: null, respawn: null, kind: 'structure' }, o); };
+  const def = (id, o) => { D[id] = Object.assign({ id, shape: 'cube', solid: true, see: true, transparent: false, mine: null, drop: null, respawn: null, kind: 'structure' }, o); if (o.mine) D[id].mine = o.mine.map(t => t * BB.CONFIG.MINE_TIME); };
 
   def(B.AIR,        { name: 'Air', shape: 'none', solid: false, see: false });
   def(B.GRASS,      { name: 'Grass', tex: { top: 'grass_top', side: 'grass_side', bottom: 'dirt' }, mine: [0.5, 0.3], kind: 'terrain' });
@@ -454,6 +454,17 @@
     t.magFilter = THREE.NearestFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     return t;
+  };
+  // A few colors of a block's side, for the pieces that fly off when it breaks.
+  const bits = {};
+  BB.tileColors = function (id) {
+    const name = BB.BLOCKS[id] && BB.BLOCKS[id].tex ? BB.faceTile(id, 'side') : null, t = TILE[name];
+    if (!t) return null;
+    if (!bits[name]) {
+      const d = gc.getImageData(t.col * SLOT + GUT, t.row * SLOT + GUT, S, S).data;
+      bits[name] = [18, 45, 77, 101, 134, 162, 199, 230].map(i => new THREE.Color(d[i * 4] / 255, d[i * 4 + 1] / 255, d[i * 4 + 2] / 255));
+    }
+    return bits[name];
   };
   // A small picture of one tile, used for hotbar icons.
   BB.tileDataURL = function (name, size = 32) {

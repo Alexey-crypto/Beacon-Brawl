@@ -35,6 +35,7 @@ BB.CONFIG = {
   ISLAND_GAP: 12,              // empty void between a player island and the middle island
   LOBBY_ISLAND_WIDTH: 52,      // the walkable lobby hub
   VOID_Y: -45,                 // falling below this height counts as falling into the void
+  MINE_TIME: 0.6,              // all blocks: 1 = the times in blocks.js, 0.6 = 40% less time, lower = faster
   TERRAIN_BREAKABLE: true,     // open decision: grass/dirt/stone/sand can be broken (they never respawn)
 
   // ---- Resources ----------------------------------------------------------

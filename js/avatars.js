@@ -182,6 +182,43 @@
   // ground that fall into the void when the map crumbles.
   // ---------------------------------------------------------------------------
   const PIECES = 140;
+  // Small pieces that fly off a block when it breaks. One mesh draws all of them.
+  const BITS = 160;
+  BB.Bits = class {
+    constructor(scene, world) {
+      this.world = world; this.list = []; this.m = new THREE.Matrix4(); this.s = new THREE.Vector3(); this.q = new THREE.Quaternion(); this.v = new THREE.Vector3();
+      this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.13, 0.13, 0.13), new THREE.MeshLambertMaterial({ emissive: 0x1a1a1a }), BITS);
+      this.mesh.setColorAt(0, new THREE.Color(1, 1, 1));   // makes room for one color per piece
+      this.mesh.frustumCulled = false; this.mesh.visible = false; scene.add(this.mesh);
+      this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;   // some people get dizzy from moving things
+    }
+    // n pieces of block id fly out of the cell x, y, z.
+    burst(x, y, z, id, n) {
+      const colors = this.calm ? null : BB.tileColors(id);
+      if (!colors) return;
+      const r = () => Math.random() - 0.5;
+      for (let i = 0; i < n; i++) this.list.push({ x: x + 0.5 + r() * 0.8, y: y + 0.5 + r() * 0.8, z: z + 0.5 + r() * 0.8, vx: r() * 4, vy: 1.5 + Math.random() * 2.5, vz: r() * 4, t: 0, end: 0.5 + Math.random() * 0.4, c: colors[Math.floor(Math.random() * colors.length)] });
+      if (this.list.length > BITS) this.list.splice(0, this.list.length - BITS);
+    }
+    update(dt) {
+      this.mesh.visible = this.list.length > 0;
+      if (!this.list.length) return;
+      const solid = (x, y, z) => { const b = BB.BLOCKS[this.world.get(Math.floor(x), Math.floor(y), Math.floor(z))]; return b && b.solid; };
+      this.list = this.list.filter(p => {
+        p.t += dt; p.vy -= 16 * dt;
+        if (solid(p.x, p.y + p.vy * dt - 0.06, p.z)) { p.vy = 0; p.vx *= 0.8; p.vz *= 0.8; } else p.y += p.vy * dt;   // lies on the ground
+        if (!solid(p.x + p.vx * dt, p.y, p.z + p.vz * dt)) { p.x += p.vx * dt; p.z += p.vz * dt; }
+        return p.t < p.end;
+      });
+      this.mesh.count = this.list.length;
+      this.list.forEach((p, i) => {
+        this.m.compose(this.v.set(p.x, p.y, p.z), this.q, this.s.setScalar(Math.min(1, (p.end - p.t) * 4)));   // gets smaller at the end
+        this.mesh.setMatrixAt(i, this.m); this.mesh.setColorAt(i, p.c);
+      });
+      this.mesh.instanceMatrix.needsUpdate = true; this.mesh.instanceColor.needsUpdate = true;
+    }
+  };
+
   BB.EdgeView = class {
     constructor(scene) {
       this.wall = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 60, 72, 1, true),

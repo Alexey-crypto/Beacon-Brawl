@@ -212,7 +212,7 @@
     mine(p, x, y, z) {
       const now = Date.now();
       if (now < p.nextMine) return;
-      p.nextMine = now + 120;
+      p.nextMine = now + 60;
       if (!this.near(p, x + 0.5, y + 0.5, z + 0.5, C.MINE_REACH + 1.2)) return;   // a little extra: positions arrive a moment late
       // Only blocks in front of the player. The host is a little more generous
       // than the player's own screen, because positions arrive a moment late.

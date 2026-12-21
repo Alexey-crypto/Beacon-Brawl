@@ -120,6 +120,7 @@
       // The endgame: my match clock, and how far from the center the map still exists.
       this.startedAt = 0; this.edge = Infinity; this.stage = 'calm';
       this.edgeView = new BB.EdgeView(this.scene);
+      this.bits = new BB.Bits(this.scene, this.world);
 
       this.unsubs = [
         room.on('ev', m => { if (this.fromHost(m.peer)) this.onBatch(m.data); }),
@@ -205,6 +206,7 @@
           if (this.started && before !== id) {
             // What happened to the block decides the sound; further away is quieter.
             const A = BB.audio, cx = x + 0.5, cy = y + 0.5, cz = z + 0.5;
+            if (!id && before !== B.LIGHT && Math.hypot(cx - A.listener[0], cy - A.listener[1], cz - A.listener[2]) < 30) this.bits.burst(x, y, z, before, 14);
             if (!id) A.at(before === B.LIGHT ? 'fade' : 'break', cx, cy, cz, before);
             else if (id === B.LIGHT) A.at('bridge', cx, cy, cz, id, 24);
             else if (!before && BB.BLOCKS[id].respawn) A.at('grow', cx, cy, cz, id, 14);   // grew back
@@ -537,7 +539,7 @@
             if (this.mineT !== same) { this.mineT = same; this.mineP = 0; if (def.tough) this.request('dig', target.x, target.y, target.z); }
             const time = def.mine[held === 'pickaxe' ? 1 : 0];
             this.mineP += dt / time;
-            if (Math.floor(this.mineP * 5) !== Math.floor((this.mineP - dt / time) * 5)) BB.audio.play('tick', 1, target.id);
+            if (Math.floor(this.mineP * 5) !== Math.floor((this.mineP - dt / time) * 5)) { BB.audio.play('tick', 1, target.id); this.bits.burst(target.x + target.nx * 0.55, target.y + target.ny * 0.55, target.z + target.nz * 0.55, target.id, 2); }
             swinging = (now % 400) < 200;
             if (this.mineP >= 1) { this.request('mine', target.x, target.y, target.z); this.pending.set(k, now); this.mineP = 0; this.mineT = null; }
           } else { this.mineP = 0; this.mineT = null; }   // already asked for this one
@@ -613,6 +615,7 @@
       this.updateEndgame(dt, alive);
       this.midCrystal.rotation.y += dt * 0.8; this.midCrystal.position.y = 4.2 + Math.sin(performance.now() / 600) * 0.25;
       // The sun's shadows follow you, or the middle of the map while you watch.
+      this.bits.update(dt);
       this.sky.update(this.game.camera, out || this.over ? new THREE.Vector3(0, 0, 0) : new THREE.Vector3(P.box.x, P.box.y, P.box.z));
       // Sounds: where your ears are, nature around you, your heartbeat when
       // you are nearly knocked out, and music that gets more exciting when
