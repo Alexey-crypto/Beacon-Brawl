@@ -166,4 +166,40 @@
       this.shield.rotation.y += dt * 0.5;
     }
   };
+
+  // ---------------------------------------------------------------------------
+  // THE EDGE of the crumbling map: a see-through violet wall, and pieces of
+  // ground that fall into the void when the map crumbles.
+  // ---------------------------------------------------------------------------
+  const PIECES = 140;
+  BB.EdgeView = class {
+    constructor(scene) {
+      this.wall = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 60, 72, 1, true),
+        new THREE.MeshBasicMaterial({ color: 0xa06bff, transparent: true, opacity: 0.26, side: THREE.DoubleSide, depthWrite: false, fog: false }));
+      this.wall.position.set(0.5, 4, 0.5); this.wall.visible = false; scene.add(this.wall);
+      this.pieces = new THREE.InstancedMesh(new THREE.BoxGeometry(0.55, 0.55, 0.55), new THREE.MeshLambertMaterial({ color: 0x6b5f8c }), PIECES);
+      this.pieces.frustumCulled = false; this.pieces.visible = false; scene.add(this.pieces);
+      this.list = []; this.m = new THREE.Matrix4(); this.r = 0;
+    }
+    // Some of the removed blocks tumble down.
+    fall(gone) {
+      const top = gone.filter(g => g[1] > -4), n = Math.min(PIECES, top.length);
+      this.list = [];
+      for (let i = 0; i < n; i++) { const g = top[Math.floor(i * top.length / n)]; this.list.push({ x: g[0] + 0.5, y: g[1] + 0.5, z: g[2] + 0.5, v: -Math.random() * 3, t: 0 }); }
+    }
+    update(dt, edge) {
+      this.wall.visible = edge < Infinity && edge >= 0;
+      if (this.wall.visible) {
+        const want = edge + 0.5;
+        this.r = this.r ? this.r + (want - this.r) * Math.min(1, dt * 3) : want;   // it glides, it does not jump
+        this.wall.scale.set(this.r, 1, this.r);
+      }
+      this.pieces.visible = this.list.length > 0;
+      if (!this.list.length) return;
+      this.list = this.list.filter(p => { p.v -= 18 * dt; p.y += p.v * dt; p.t += dt; return p.t < 2.2; });
+      this.pieces.count = this.list.length;
+      this.list.forEach((p, i) => { this.m.makeRotationX(p.t * 3 + i); this.m.setPosition(p.x, p.y, p.z); this.pieces.setMatrixAt(i, this.m); });
+      this.pieces.instanceMatrix.needsUpdate = true;
+    }
+  };
 })();

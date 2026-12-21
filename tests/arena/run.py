@@ -15,7 +15,7 @@ import playwright
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 ARENA = ROOT / 'arena'
-SUITES = ['launch', 'saves', 'play', 'touch', 'online2', 'match4', 'takeover', 'original', 'controls', 'leavers', 'duel', 'duel2', 'still', 'offline']
+SUITES = ['launch', 'saves', 'play', 'touch', 'online2', 'match4', 'takeover', 'original', 'controls', 'leavers', 'duel', 'duel2', 'still', 'offline', 'endgame', 'endgame2']
 problems = []
 
 def check(ok, text):
@@ -72,7 +72,7 @@ def main():
             except subprocess.TimeoutExpired: job.kill(); out, _ = job.communicate(); out += '  FAIL  time limit\n'
             return out, job.returncode
         # At most 4 browsers at a time. The longest checks start first.
-        order = sorted(todo, key=lambda n: n not in ('leavers', 'match4', 'duel', 'duel2', 'takeover', 'original'))
+        order = sorted(todo, key=lambda n: n not in ('endgame2', 'endgame', 'leavers', 'match4', 'duel', 'duel2', 'takeover', 'original'))
         with concurrent.futures.ThreadPoolExecutor(4) as pool:
             jobs = {name: pool.submit(run, name) for name in order}
             for name in todo:

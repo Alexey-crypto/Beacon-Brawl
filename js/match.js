@@ -117,6 +117,9 @@
       this.shopOpen = false;
       this.hostPeer = info.host;
       this.madeAt = performance.now();
+      // The endgame: my match clock, and how far from the center the map still exists.
+      this.startedAt = 0; this.edge = Infinity; this.stage = 'calm';
+      this.edgeView = new BB.EdgeView(this.scene);
 
       this.unsubs = [
         room.on('ev', m => { if (this.fromHost(m.peer)) this.onBatch(m.data); }),
@@ -147,6 +150,11 @@
       // the request from this moment and not from a moment ago.
       this.room.presence({ rq: this.rq, p: this.posArr(), h: this.held() });
     }
+
+    // Seconds since the match started.
+    elapsed() { return this.started ? (performance.now() - this.startedAt) / 1000 : 0; }
+    // The host shares the match time now and then: follow it.
+    setClock(s) { if (this.started && Math.abs(this.elapsed() - s) > 1.5) this.startedAt = performance.now() - s * 1000; }
 
     // ---- events from the host ----------------------------------------------------
     // Only the host may send results. If the host is gone, another player of
@@ -278,9 +286,10 @@
           b.hp = hp; b.shield = shield; b.broken = !!broken;
           this.beaconViews[s].set(hp / C.BEACON_HP, shield, b.broken);
           if (b.broken && !wasBroken) {
-            BB.hud.feed(team(s).name + ' Beacon was broken' + (by >= 0 ? ' by ' + nameOf(by) : '') + '!', team(s).css);
+            if (by === -2) BB.hud.feed(team(s).name + ' Beacon faded out', team(s).css);
+            else BB.hud.feed(team(s).name + ' Beacon was broken' + (by >= 0 ? ' by ' + nameOf(by) : '') + '!', team(s).css);
             BB.audio.play('broken');
-            if (s === me) BB.hud.banner('Your Beacon is broken!', 'No more respawns. Stay on your feet.', 3500);
+            if (s === me) BB.hud.banner(by === -2 ? 'Your Beacon faded out!' : 'Your Beacon is broken!', 'No more respawns. Stay on your feet.', 3500);
             if (s === me && this.shopOpen) BB.hud.renderShop(this);   // no more shields for sale
           } else if (by >= 0 && s === me) { BB.hud.alertBeacon(); BB.audio.play('beacon'); }
           else if (by >= 0 && by === me) BB.audio.play('beacon');
@@ -288,16 +297,28 @@
           break;
         }
         case 'start':
-          this.started = true;
+          this.started = true; this.startedAt = performance.now();
           BB.hud.banner('Go!', this.info.practice ? 'Practice alone: mine, build, shop and cross to the other islands.' : this.info.mode === 'duels' ? 'Break the other Beacon, then knock the other player out.' : 'Break the other Beacons. Last one standing wins.', this.info.practice ? 3500 : 2200);
           BB.audio.play('go');
           break;
+        case 'edge': {   // the map crumbled
+          if (typeof ev[1] !== 'number' || ev[1] >= this.edge) break;
+          this.edge = ev[1];
+          const gone = BB.crumble(this.world, this.edge);
+          this.edgeView.fall(gone);
+          this.beaconViews.forEach((bv, i) => { const c = this.map.islands[i].beacon; if (BB.beyondEdge(c[0], c[2], this.edge)) bv.group.visible = false; });
+          if (this.edge < 1) this.midCrystal.visible = false;
+          // The sound comes from the nearest place where the ground breaks off.
+          const b = this.player.box, l = Math.hypot(b.x, b.z) || 1, e = Math.max(0, this.edge);
+          if (gone.length) BB.audio.at('break', b.x / l * e, b.y, b.z / l * e, B.STONE, 30);
+          break;
+        }
         case 'win': {
           this.over = true; this.player.frozen = true; this.closeShop();
           const s = ev[1];
           if (s === me) { BB.hud.banner('You win!', 'Last player standing', 0); BB.audio.play('win'); }
           else if (s >= 0) { BB.hud.banner(nameOf(s) + ' wins!', team(s).name + ' island is the last one standing', 0); BB.audio.play('lose'); }
-          else { BB.hud.banner('Match over', 'Nobody is left standing', 0); BB.audio.play('lose'); }
+          else { BB.hud.banner('It is a draw!', 'Equal health on the very last ground', 0); BB.audio.play('lose'); }
           this.returnAt = performance.now() + C.RETURN_TO_LOBBY_S * 1000;
           break;
         }
@@ -332,6 +353,8 @@
       this.present = present;
       const hostNow = ch.peers.find(q => q.peer === this.hostPeer);
       if (hostNow && hostNow.presence && Number.isInteger(hostNow.presence.hs)) this.hostGen = Math.max(this.hostGen || 0, hostNow.presence.hs);
+      const el = hostNow && hostNow.presence && hostNow.presence.el;
+      if (Number.isFinite(el) && el !== this.hostEl) { this.hostEl = el; this.setClock(el); }
       // I was the host, my connection dropped, and someone took over meanwhile:
       // two hosts would disagree, so I step back and return to the lobby.
       const host = this.game.host;
@@ -549,6 +572,7 @@
       } else P.updateCamera();
 
       for (const bv of this.beaconViews) bv.update(dt);
+      this.updateEndgame(dt, alive);
       this.midCrystal.rotation.y += dt * 0.8; this.midCrystal.position.y = 4.2 + Math.sin(performance.now() / 600) * 0.25;
       // The sun's shadows follow you, or the middle of the map while you watch.
       this.sky.update(this.game.camera, out || this.over ? new THREE.Vector3(0, 0, 0) : new THREE.Vector3(P.box.x, P.box.y, P.box.z));
@@ -561,13 +585,33 @@
       if (alive && this.started && this.players[this.mySlot].hp <= 6 && now > (this.nextBeat || 0)) { this.nextBeat = now + 1100; BB.audio.play('heartbeat'); }
       const standing = this.players.filter(p => !p.out).length;
       // In a duel there are always two, so there it starts when a Beacon breaks.
-      const finale = standing <= 2 && !this.info.practice && (this.players.length > 2 || this.beacons.some(b => b.broken));
+      const finale = standing <= 2 && !this.info.practice && (this.players.length > 2 || this.beacons.some(b => b.broken)) || !['calm', 'soon'].includes(this.stage);
       BB.music.setLevel(!this.started || this.over ? 0 : finale ? 2 : 1);
       this.view.update();
       BB.hud.tick(this, now);
 
       if (this.returnAt && now > this.returnAt) { this.returnAt = 0; this.game.backToLobby({ requeue: this.requeue && (this.info.mode || 'normal') }); }
       inp.endFrame();
+    }
+
+    // The endgame on this screen: the edge you can see, and a message at every new stage.
+    updateEndgame(dt, alive) {
+      if (!this.started || this.over || this.info.practice) { this.edgeView.update(dt, Infinity); return; }
+      const g = this.end = BB.endgame(this.elapsed(), this.map);
+      this.edgeView.update(dt, g.edge);
+      if (g.stage === this.stage) return;
+      this.stage = g.stage;
+      const say = {
+        soon: ['All Beacons fade in 1 minute', 'After that, nobody comes back.'],
+        fade: ['The Beacons are fading', 'Get ready to go to the middle island. The other islands crumble soon.'],
+        crumble: ['The islands are crumbling!', 'Go to the middle island.'],
+        last: ['Last stand', 'Soon the middle crumbles too.'],
+        end: ['The last ground is crumbling!', 'Stay on it! If nobody falls off first, the most health wins.'],
+      }[g.stage];
+      if (!say) return;
+      BB.hud.feed(say[0], '#c08aff');
+      if (alive) BB.hud.banner(say[0], say[1], 4000);
+      BB.audio.play(g.stage === 'soon' ? 'notify' : 'broken', 0.7);
     }
 
     dispose() {

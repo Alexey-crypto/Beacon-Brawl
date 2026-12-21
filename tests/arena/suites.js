@@ -373,6 +373,55 @@ const suites = {
     check(!errors.length, 'no errors ' + [...new Set(errors)].slice(0, 5).join(' | '));
   },
 
+  // The endgame in a duel: Beacons fade, the map crumbles, and a tie at the end.
+  async endgame(b) {
+    const { pages, errors, all, jump, stand, same } = await endWindows(b, 2, 'duels'), [a, c] = pages;
+    const t = await a.evaluate(() => { const map = BB.game.match.map, E = BB.CONFIG.ENDGAME; let ok = true, last = Infinity, end = 0; for (let s = 0; s < 1500; s++) { const g = BB.endgame(s, map); if (g.edge > last) ok = false; last = g.edge; if (g.edge < 0 && !end) end = s; } return { ok, end, calm: BB.endgame(599, map).edge }; });
+    check(t.ok && t.end > 900 && t.end < 1100, 'the edge only ever closes in, and every match ends after at most ' + (t.end / 60).toFixed(1) + ' minutes');
+    check(await a.isVisible('#endgame') && /^Beacons fade in (10:00|9:5\d)$/.test(await a.textContent('#endgame')), 'the timer counts down from 10 minutes: ' + await a.textContent('#endgame'));
+    await jump(541); check(await until(async () => (await all(() => BB.game.match.stage === 'soon' && /fade in 1 minute/.test(document.getElementById('bannerTitle').textContent))).every(Boolean), 9000), 'a warning on both screens 1 minute before');
+    const clocks = await all(() => BB.game.match.elapsed()); check(Math.abs(clocks[0] - clocks[1]) < 2, 'both timers show the same time');
+    const h = await hostOf(pages); await h.evaluate(() => { BB.game.host.beacons[1].hp = 25; });
+    await jump(661); check(await until(async () => (await all(() => { const b = BB.game.match.beacons; return b[0].hp <= 30 && b[0].hp >= 26 && !b[0].broken && b[1].broken; })).every(Boolean), 5000), 'all Beacons fade equally fast, so a damaged one goes out first');
+    check((await all(() => document.getElementById('feed').textContent)).every(t => /Beacon faded out/.test(t) && !/was broken/.test(t)), 'the message says that it faded');
+    await shot(a, 'endgame-fade');
+    await jump(719); await stand(a, 8, 0); await stand(c, -8, 0); await sleep(3000);
+    check((await all(() => BB.game.match.beacons.every(b => b.broken) && BB.game.match.edge < 60 && BB.game.match.players.every(p => p.alive))).every(Boolean), 'after 2 minutes every Beacon is out, and the crumbling starts');
+    const slow = await a.evaluate(() => new Promise(r => { let worst = 0, l = performance.now(), end = l + 9000; const f = () => { const t = performance.now(); worst = Math.max(worst, t - l); l = t; t < end ? requestAnimationFrame(f) : r(Math.round(worst)); }; requestAnimationFrame(f); }));
+    check(slow < 250, 'the game keeps running smoothly while it crumbles (longest frame ' + slow + ' ms)');
+    await jump(720 + 17 * 4 + 1); await sleep(2500); await shot(a, 'endgame-crumble');
+    const left = await all(() => { const m = BB.game.match; let beyond = 0; const n = [0, 0]; m.world.forEach((x, y, z) => { if (Math.hypot(x, z) > m.edge) beyond++; if (z < -13) n[0]++; if (z > 13) n[1]++; }); return { edge: m.edge, beyond, n }; });
+    check(left.every(l => l.beyond === 0 && l.n[0] === l.n[1] && l.n[0] > 500) && await same(), 'nothing is left beyond the edge, both islands lost equally much, and both screens are equal ' + JSON.stringify(left[0]));
+    check((await all(() => !BB.game.match.beaconViews.some(v => v.group.visible && Math.abs(v.group.position.z) > BB.game.match.edge + 1))).every(Boolean), 'no Beacon light hangs in the air');
+    // Building beyond the edge is refused, and trees do not grow back there.
+    const built = await h.evaluate(() => { const H = BB.game.host, p = H.players[0], e = H.edge; p.inv.blocks.cube = 5; const was = p.pos; p.pos = [0.5, 1, -e + 1, 0]; H.world.set(0, 0, -e, 52); const id = BB.PLACE_SHAPES[0].block; H.place(p, 0, 0, -e - 1, id); const no = H.world.get(0, 0, -e - 1); H.world.set(0, 0, -e, 0); p.pos = was; const grow = [...H.respawns.values()].some(r => Math.hypot(r.x, r.z) > e); return { no, left: p.inv.blocks.cube, grow }; });
+    check(built.no === 0 && built.left === 5 && !built.grow, 'nobody can build or grow anything beyond the edge');
+    await stand(a, 3, 0); await stand(c, -3, 0); await jump(720 + 50 * 4 + 1); check(await until(async () => (await all(() => BB.game.match.stage === 'last' && BB.game.match.edge === 6)).every(Boolean), 9000), 'the last stand: the edge stops around the middle'); await sleep(900); await shot(a, 'endgame-last');
+    // Everybody is still there at the very end, with the same health: a draw.
+    await jump(720 + 50 * 4 + 45 + 7 * 5 + 1);
+    check(await until(async () => (await all(() => BB.game.match && BB.game.match.over)).every(Boolean), 15000), 'when the last ground is gone the match ends');
+    check((await all(() => document.getElementById('bannerTitle').textContent)).every(t => t === 'It is a draw!') && await a.isHidden('#endgame'), 'both stood on the last ground with equal health: a draw');
+    check(await until(async () => (await all(() => !BB.game.match)).every(Boolean), 18000), 'and back to the lobby');
+    check(!errors.length, 'no errors ' + [...new Set(errors)].slice(0, 5).join(' | '));
+  },
+
+  // The endgame with 4 players, where the host leaves while the map crumbles.
+  async endgame2(b) {
+    const { pages, errors, jump, stand } = await endWindows(b, 4, 'normal');
+    await Promise.all(pages.map((p, i) => stand(p, [3, -3, 0, 0][i], [0, 0, 3, -3][i]))); await jump(720 + 25 * 4 + 1); await sleep(3500);
+    const old = await hostOf(pages), rest = pages.filter(p => p !== old), all = fn => Promise.all(rest.map(p => p.evaluate(fn))), before = (await all(() => ({ e: BB.game.match.edge, s: BB.game.match.elapsed() })))[0];
+    await old.close(); check(await until(async () => (await all(() => !!BB.game.host)).some(Boolean), 20000), 'the host leaves during the endgame: another player takes over'); await sleep(2500);
+    const after = await all(() => ({ e: BB.game.match.edge, s: BB.game.match.elapsed(), over: BB.game.match.over }));
+    check(after.every(x => x.e < before.e && x.e > before.e - 9 && Math.abs(x.s - after[0].s) < 2 && !x.over), 'the crumbling goes on where it was (edge ' + before.e + ', then ' + after.map(x => x.e).join() + ')');
+    const sums = await all(() => { let h = 0, n = 0; BB.game.match.world.forEach((x, y, z, id) => { h = (h + (x * 73 + y * 179 + z * 283 + id * 31) * 7919) | 0; n++; }); return h + ':' + n; }); check(new Set(sums).size === 1, 'all screens are still equal');
+    // One player has less health than the others, one has the most.
+    const h = await hostOf(rest); await h.evaluate(() => { const H = BB.game.host; H.players.filter(p => !p.out && p.present).forEach((p, i) => { p.hp = [9, 15, 4][i]; p.lastDamageAt = Date.now() + 1e6; H.push(['hp', p.slot, p.hp]); }); });
+    const best = await h.evaluate(() => BB.game.host.players.find(p => p.present && p.hp === 15).slot); await jump(720 + 50 * 4 + 45 + 7 * 5 + 1);
+    check(await until(async () => (await all(() => BB.game.match && BB.game.match.over)).every(Boolean), 15000), 'the match ends');
+    const said = await all(() => [BB.game.match.mySlot, document.getElementById('bannerTitle').textContent]); check(said.every(([s, t]) => (t === 'You win!') === (s === best) && !/draw/.test(t)), 'several stood on the last ground: the most health wins ' + JSON.stringify(said));
+    check(!errors.length, 'no errors ' + [...new Set(errors)].slice(0, 5).join(' | '));
+  },
+
   // Pages where nobody else can join: the pads say so, and you never wait in a queue.
   async offline(b) {
     const errors = [], open = async (url, before, size) => {
@@ -477,6 +526,25 @@ const suites = {
     await finish(t);
   },
 };
+
+// Windows of the normal version, in a match of this mode, with helpers to skip time.
+const hostOf = async pages => pages[(await Promise.all(pages.map(p => p.evaluate(() => !!BB.game.host)))).indexOf(true)];
+async function endWindows(b, n, mode) {
+  const ctx = await b.newContext({ viewport: { width: 900, height: 600 } }), errors = [], pages = [];
+  for (let i = 0; i < n; i++) {
+    const p = await ctx.newPage(); pages.push(p); p.on('pageerror', e => errors.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/pointer lock|favicon|404/i.test(m.text())) errors.push(m.text()); });
+    await p.goto(process.env.SITE + 'index.html'); await p.fill('#name', 'Player_' + i); await p.click('#go'); await p.waitForFunction(() => window.BB && BB.game); await p.evaluate(() => BB.hud.help(false));
+  }
+  for (const p of pages) { await p.evaluate(m => BB.game.lobby.joinQueue(m), mode); await sleep(60); }
+  const all = fn => Promise.all(pages.map(p => p.evaluate(fn)));
+  check(await until(async () => (await all(() => !!(BB.game.match && BB.game.match.started && BB.game.match.players.every(p => p.alive)))).every(Boolean), 40000), 'a match with ' + n + ' players starts');
+  // Set the match clock of the host to s seconds; the other screens follow by themselves.
+  const jump = async s => { const h = await hostOf(pages.filter(p => !p.isClosed())); await h.evaluate(s => { const H = BB.game.host; H.startedAt = Date.now() - s * 1000; H.clockAt = 0; }, s); await sleep(400); };
+  // Stand still on top of the ground at x, z.
+  const stand = (p, x, z) => p.evaluate(([x, z]) => { const m = BB.game.match; let y = 20; while (y > -20 && !m.world.get(x, y, z)) y--; m.player.teleport(x + .5, y + 1, z + .5, 0); }, [x, z]);
+  const same = async () => new Set(await all(() => { let h = 0, n = 0; BB.game.match.world.forEach((x, y, z, id) => { h = (h + (x * 73 + y * 179 + z * 283 + id * 31) * 7919) | 0; n++; }); return h + ':' + n; })).size === 1;
+  return { pages, errors, all, jump, stand, same };
+}
 
 // One window of the normal version, and a match with only you in it.
 async function solo(b) {

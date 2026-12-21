@@ -45,6 +45,8 @@ label.f{display:block;font-weight:500;margin:14px 0 6px;font-size:14px;color:var
 #hud button,#hud .slot{pointer-events:auto}
 .pill{position:absolute;padding:6px 11px;border-radius:9px;background:var(--panel);font-size:13px;border:1px solid var(--line)}
 #clock{top:12px;left:12px}
+#endgame{top:12px;left:50%;transform:translateX(-50%);white-space:nowrap;font-variant-numeric:tabular-nums}
+#endgame.hot{border-color:#c08aff;color:#e2ccff;font-weight:700}
 #net{top:12px;left:50%;transform:translateX(-50%);color:var(--quiet)}
 body[data-scene=match] #net{top:auto;bottom:12px;left:12px;transform:none}
 #helpBtn{position:absolute;top:10px;right:12px;width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--panel);font-weight:700;cursor:pointer}
@@ -146,7 +148,7 @@ body[data-scene=lobby] #touchpad .m{visibility:hidden}
 @media(max-height:480px){#beacons{width:150px;top:46px;gap:3px}.bcn{padding:2px 7px;font-size:12px;line-height:1.25}.bar{height:4px;margin:2px 0 1px}.bs{font-size:11px}#net{display:none}
   /* touch buttons: 4 across and 3 down, below the music and help buttons and above the health bar */
   #touchpad{right:8px;bottom:auto;top:58px;grid-template-columns:repeat(4,58px);gap:6px}#touchpad button{width:58px;height:58px;font-size:11px}
-  body.touch #feed{top:10px;right:266px;width:240px}body.touch #feed div{font-size:12px}body.touch #feed div:nth-child(n+4){display:none}}
+  body.touch #feed{top:50px;right:266px;width:240px}body.touch #feed div{font-size:12px}body.touch #feed div:nth-child(n+4){display:none}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
 /* ---------- only in the IU Arena version ---------- */

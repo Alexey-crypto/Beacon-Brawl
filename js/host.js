@@ -21,6 +21,7 @@
 //  ['spawn', slot]                     a player (re)spawned at home
 //  ['bcn', slot, hp, shield, broken, bySlot]   a Beacon changed
 //  ['st', slot, alive, out]            who is in the game (sent after a change of host)
+//  ['edge', r]                         the map crumbled: nothing is left further than r from the center
 //  ['start'] / ['win', slot] / ['cancel', reason] / ['host', peer]
 // =============================================================================
 (function () {
@@ -56,6 +57,7 @@
       this.bridges = [];           // { cells: [[x,y,z]...], at }
       this.replayed = {};
       this.started = false; this.over = false;
+      this.startedAt = 0; this.faded = 0; this.edge = Infinity; this.decideAt = 0; this.finalists = [];   // endgame
       this.startAt = Date.now() + (info.practice ? 0 : C.COUNTDOWN_S * 1000);   // practice starts right away
       this.gen = from ? (from.hostGen || 0) + 1 : 0;   // how many times this match has changed host
 
@@ -73,6 +75,9 @@
       const heard = this.room.peers().map(q => q.presence && q.presence.ack).filter(n => Number.isInteger(n) && n < mc.nextSeq + 5000);
       this.seq = this.logStart = Math.max(mc.nextSeq, ...heard) + 1000;
       this.started = true; this.over = mc.over;
+      // The match clock and the crumbled edge go on where they were.
+      this.startedAt = now - mc.elapsed() * 1000; this.edge = mc.edge;
+      this.faded = this.fadeSteps(mc.elapsed());
       for (const p of this.players) {
         const s = mc.players[p.slot];
         Object.assign(p, { hp: s.hp, armor: s.armor, inv: JSON.parse(JSON.stringify(s.inv)), alive: s.alive, out: s.out });
@@ -82,6 +87,7 @@
       // Anything missing that should grow back gets a fresh timer.
       for (const [k, id] of this.origin) {
         const [x, y, z] = k.split(',').map(Number);
+        if (BB.beyondEdge(x, z, this.edge)) continue;
         if (this.world.get(x, y, z) === 0) this.scheduleRespawn(x, y, z, id);
       }
       // Lights left over from bridges fade soon.
@@ -98,9 +104,10 @@
       // messages of the old host: players, Beacons and every changed block.
       for (const p of this.players) { this.push(['st', p.slot, p.alive ? 1 : 0, p.out ? 1 : 0]); this.push(['hp', p.slot, p.hp]); this.pushInv(p); }
       this.beacons.forEach((b, slot) => this.push(['bcn', slot, b.hp, b.shield, b.broken ? 1 : 0, -1]));
+      if (this.edge < Infinity) { this.push(['edge', this.edge]); BB.crumble(fresh, this.edge); }   // one message instead of thousands of blocks
       fresh.forEach((x, y, z, id) => { const now = this.world.get(x, y, z); if (now !== id) this.push(['b', x, y, z, now]); });
       this.world.forEach((x, y, z, id) => { if (!fresh.get(x, y, z)) this.push(['b', x, y, z, id]); });
-      this.room.presence({ hs: this.gen });   // tell everyone I run the match now
+      this.room.presence({ hs: this.gen, el: Math.round(mc.elapsed()) });   // tell everyone I run the match now
     }
 
     stop() { clearInterval(this.timer); if (this.unsub) this.unsub(); }
@@ -237,7 +244,7 @@
     place(p, x, y, z, id) {
       const d = BB.BLOCKS[id];
       if (!d || !d.place || !(p.inv.blocks[d.place] > 0)) return;
-      if (this.world.get(x, y, z) !== 0 || y > 40 || y < -40) return;
+      if (this.world.get(x, y, z) !== 0 || y > 40 || y < -40 || BB.beyondEdge(x, z, this.edge)) return;
       if (!this.near(p, x + 0.5, y + 0.5, z + 0.5, C.REACH + 1.5)) return;
       const W = this.world;
       const touches = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].some(([a, b, c]) => { const n = W.get(x + a, y + b, z + c); return n && n !== B.WATER; });
@@ -308,7 +315,7 @@
       const cells = [];
       for (let i = 1; i <= C.LIGHT_BRIDGE_LENGTH; i++) {
         const x = fx + sx * i, z = fz + sz * i;
-        if (this.world.get(x, y, z) !== 0 || this.occupied(x, y, z, 0)) continue;   // never inside a player
+        if (this.world.get(x, y, z) !== 0 || BB.beyondEdge(x, z, this.edge) || this.occupied(x, y, z, 0)) continue;   // never inside a player
         this.world.set(x, y, z, B.LIGHT);
         this.push(['b', x, y, z, B.LIGHT]);
         cells.push([x, y, z]);
@@ -344,8 +351,48 @@
 
     checkWin() {
       if (this.over || this.info.practice) return;   // practice has no opponents, so nobody can win it
+      if (this.decideAt) return;   // the last ground is gone: finish() decides
       const left = this.players.filter(p => !p.out);
       if (left.length <= 1) { this.over = true; this.push(['win', left.length ? left[0].slot : -1]); }
+    }
+    // The last ground is gone while several players were still standing on it.
+    // The most health wins, equal health is a draw. (Not "who falls last":
+    // a slow computer or connection would decide that.)
+    finish() {
+      const [first, second] = this.finalists.sort((a, b) => b.hp - a.hp);
+      this.over = true; this.push(['win', first && (!second || first.hp > second.hp) ? first.slot : -1]);
+    }
+
+    // ---- the endgame (see endgame.js) -------------------------------------------
+    // How much health the Beacons have lost by fading, s seconds into the match.
+    fadeSteps(s) { const E = C.ENDGAME; return BB.util.clamp(Math.floor((s - E.FADE_START_S) / (E.FADE_S / C.BEACON_HP)), 0, C.BEACON_HP); }
+    endgame(now) {
+      if (this.info.practice) return;   // practice goes on as long as you like
+      const s = (now - this.startedAt) / 1000;
+      if (now - (this.clockAt || 0) > 5000) { this.clockAt = now; this.room.presence({ el: Math.round(s) }); }   // everyone's timer follows the host
+      // 1. All Beacons fade equally fast. A shield does not stop it.
+      const lost = this.fadeSteps(s) - this.faded;
+      if (lost > 0) {
+        this.faded += lost;
+        this.beacons.forEach((b, slot) => {
+          if (b.broken) return;
+          b.hp = Math.max(0, b.hp - lost);
+          if (b.hp <= 0) { b.broken = true; b.shield = 0; }
+          this.push(['bcn', slot, b.hp, b.shield, b.broken ? 1 : 0, -2]);   // -2 = it faded, nobody hit it
+        });
+      }
+      // 2. The map crumbles from the outside in.
+      const edge = BB.endgame(s, this.map).edge;
+      if (edge < this.edge) {
+        this.edge = edge;
+        if (edge < 0) {   // nothing is left to stand on: who made it this far? (not those already falling, or gone)
+          this.finalists = this.players.filter(p => p.alive && !p.goneSince && p.pos && p.pos[1] > -12).map(p => ({ slot: p.slot, hp: p.hp }));
+          this.decideAt = now + C.ENDGAME.END_WAIT_S * 1000;
+        }
+        BB.crumble(this.world, edge);
+        this.push(['edge', edge]);
+      }
+      if (this.decideAt && now >= this.decideAt) this.finish();
     }
 
     // ---- timers ----------------------------------------------------------------
@@ -360,7 +407,7 @@
         // A little grace time, so everyone sees the start.
         if (this.players.some(p => !p.present || !p.ready) && now < this.startAt + 6000) return;
         if (missing.length) { this.over = true; this.push(['cancel', 'missing']); this.flush(); return; }
-        this.started = true;
+        this.started = true; this.startedAt = now;
         this.push(['start']);
         for (const p of this.players) this.spawn(p);
         this.flush();
@@ -376,8 +423,10 @@
           p.hp = Math.min(C.MAX_HP, p.hp + 1); p.lastRegen = now; this.push(['hp', p.slot, p.hp]);
         }
       }
+      this.endgame(now);
       // Wood and ores grow back, but only when nobody stands in or touches the spot.
       for (const [k, r] of this.respawns) {
+        if (BB.beyondEdge(r.x, r.z, this.edge)) { this.respawns.delete(k); continue; }   // that ground is gone
         if (now < r.at) continue;
         if (this.world.get(r.x, r.y, r.z) !== 0 || this.occupied(r.x, r.y, r.z)) continue;
         this.world.set(r.x, r.y, r.z, r.id);

@@ -51,6 +51,8 @@ label.f{display:block;font-weight:500;margin:14px 0 6px;font-size:14px;color:var
 #hud button,#hud .slot{pointer-events:auto}
 .pill{position:absolute;padding:6px 11px;border-radius:9px;background:var(--panel);font-size:13px;border:1px solid var(--line)}
 #clock{top:12px;left:12px}
+#endgame{top:12px;left:50%;transform:translateX(-50%);white-space:nowrap;font-variant-numeric:tabular-nums}
+#endgame.hot{border-color:#c08aff;color:#e2ccff;font-weight:700}
 #net{top:12px;left:50%;transform:translateX(-50%);color:var(--quiet)}
 body[data-scene=match] #net{top:auto;bottom:12px;left:12px;transform:none}
 #helpBtn{position:absolute;top:10px;right:12px;width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--panel);font-weight:700;cursor:pointer}
@@ -152,7 +154,7 @@ body[data-scene=lobby] #touchpad .m{visibility:hidden}
 @media(max-height:480px){#beacons{width:150px;top:46px;gap:3px}.bcn{padding:2px 7px;font-size:12px;line-height:1.25}.bar{height:4px;margin:2px 0 1px}.bs{font-size:11px}#net{display:none}
   /* touch buttons: 4 across and 3 down, below the music and help buttons and above the health bar */
   #touchpad{right:8px;bottom:auto;top:58px;grid-template-columns:repeat(4,58px);gap:6px}#touchpad button{width:58px;height:58px;font-size:11px}
-  body.touch #feed{top:10px;right:266px;width:240px}body.touch #feed div{font-size:12px}body.touch #feed div:nth-child(n+4){display:none}}
+  body.touch #feed{top:50px;right:266px;width:240px}body.touch #feed div{font-size:12px}body.touch #feed div:nth-child(n+4){display:none}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -225,6 +227,7 @@ body[data-scene=lobby] #touchpad .m{visibility:hidden}
 <div id="hud" hidden>
   <div class="pill" id="clock"></div>
   <div class="pill" id="net"></div>
+  <div class="pill" id="endgame" hidden></div>
   <button id="musicBtn" aria-label="Music on or off (M)">&#9835;</button>
   <button id="helpBtn" aria-label="How to play">?</button>
   <div id="beacons"></div>
@@ -267,6 +270,7 @@ body[data-scene=lobby] #touchpad .m{visibility:hidden}
     <div class="ph"><h2 id="helpTitle">How to play</h2><button class="x" id="helpClose">Got it</button></div>
     <p>Walk to a portal in the lobby and step on its glowing pad: red is <b>Duels</b> (1v1, 2 real players), blue is <b>Normal</b> (4 real players). When the queue is full, a 15-second countdown starts and everyone teleports to their own island.</p>
     <p><b>Goal:</b> break the other players' Beacons, then knock them off. While your Beacon is lit you respawn. Once it breaks, your next knockout puts you out. The last player standing wins.</p>
+    <p><b>Endgame:</b> after 10 minutes all Beacons fade. Two minutes later the islands crumble from the outside, so go to the middle island. The timer at the top shows how long you have.</p>
     <div class="cols">
       <ul>
         <li><kbd>W A S D</kbd> or arrows: walk</li>
@@ -318,6 +322,7 @@ body[data-scene=lobby] #touchpad .m{visibility:hidden}
 <script src="js/lobbymap.js"></script>
 <script src="js/sky.js"></script>
 <script src="js/avatars.js"></script>
+<script src="js/endgame.js"></script>
 <script src="js/input.js"></script>
 <script src="js/player.js"></script>
 <script src="js/audio.js"></script>

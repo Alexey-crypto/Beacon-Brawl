@@ -16,6 +16,18 @@ BB.CONFIG = {
   RETURN_TO_LOBBY_S: 12,       // seconds after a win before everyone goes back
   KEEP_ITEMS: true,            // items are never lost (a private-match setting could turn this off)
 
+  // ---- Endgame: every match comes to an end (see endgame.js) --------------
+  ENDGAME: {
+    FADE_START_S: 600,         // all Beacons start to fade after this long (10 minutes)
+    WARN_S: 60,                // the warning comes this long before
+    FADE_S: 120,               // a full Beacon fades out in this long; then the map starts to crumble
+    CRUMBLE_EVERY_S: 4,        // the edge of the map moves 1 block toward the middle this often
+    LAST_RADIUS: 6,            // the edge stops here for a while (blocks from the center)
+    LAST_STAND_S: 45,          // ... for this long
+    LAST_EVERY_S: 5,           // then it closes 1 block at a time until nothing is left
+    END_WAIT_S: 1.5,           // everyone falls for this long before the winner is shown
+  },
+
   // ---- World ------------------------------------------------------------
   DAY_LENGTH_S: 600,           // one full day and night = 10 minutes
   PLAYER_ISLAND_WIDTH: 30,     // player island (~30 blocks), in Duels and Normal

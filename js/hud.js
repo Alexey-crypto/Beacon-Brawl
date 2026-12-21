@@ -45,6 +45,7 @@
 
     // ---- lobby -----------------------------------------------------------------
     showLobby() {
+      $('endgame').hidden = true;
       document.body.dataset.scene = 'lobby';
       $('hud').hidden = false;
       $('beacons').innerHTML = ''; $('feed').innerHTML = '';
@@ -136,10 +137,20 @@
       const P = m.player;
       const burst = P.burstReadyAt > now ? 'Speed burst ready in ' + Math.ceil((P.burstReadyAt - now) / 1000) + ' s' : '';
       $('power').textContent = burst;
+      // The endgame timer.
+      const g = m.started && !m.over && !m.info.practice && m.end, el = $('endgame');
+      el.hidden = !g;
+      if (g) {
+        const s = Math.max(0, Math.ceil(g.left)), time = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+        const text = { calm: 'Beacons fade in ', soon: 'Beacons fade in ', fade: 'Islands crumble in ', crumble: 'Last stand in ', last: 'Last ground: ', end: 'The end' }[g.stage] + (g.stage === 'end' ? '' : time);
+        if (el.textContent !== text) el.textContent = text;
+        el.classList.toggle('hot', g.stage !== 'calm');
+      }
       // Prompts.
       let pr = '';
       if (!m.over && m.started && m.mySlot >= 0 && m.players[m.mySlot].alive) {
         if (m.nearShop() && !m.shopOpen) pr = touch ? 'Tap Shop to open your shop' : 'Press E to open your shop';
+        if (g && g.edge < Infinity && g.edge > C.ENDGAME.LAST_RADIUS && Math.hypot(P.box.x - 0.5, P.box.z - 0.5) > g.edge - 5) pr = 'The ground breaks off here! Go to the middle';
       }
       if (m.deadUntil) { const s = Math.ceil((m.deadUntil - now) / 1000); if (s > 0) $('bannerSub').textContent = 'Back in ' + s + ' s'; }
       this.prompt(pr);
