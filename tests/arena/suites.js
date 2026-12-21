@@ -469,6 +469,48 @@ const suites = {
     check(!errors.length, 'no errors ' + [...new Set(errors)].slice(0, 5).join(' | '));
   },
 
+  // Ember tea and the knockout reward, in a real duel.
+  async healing(b) {
+    const { pages, errors, all, stand } = await endWindows(b, 2, 'duels'), h = await hostOf(pages), o = pages.find(p => p !== h);
+    const sH = await h.evaluate(() => BB.game.match.mySlot), sO = 1 - sH;
+    const set = (slot, hp, inv = {}) => h.evaluate(([slot, hp, inv]) => { const H = BB.game.host, p = H.players[slot]; p.hp = hp; p.lastDamageAt = Date.now(); Object.assign(p.inv, inv); H.pushInv(p); H.push(['hp', slot, hp]); H.flush(); }, [slot, hp, inv]);
+    const get = slot => h.evaluate(s => { const p = BB.game.host.players[s]; return { hp: p.hp, tea: p.inv.tea, cu: p.inv.cu, alive: p.alive, out: p.out, drink: !!p.drink }; }, slot);
+    const toast = p => p.evaluate(() => document.getElementById('toast').textContent);
+    // Buying.
+    await set(sO, 20, { cu: 8 }); await toShop(o); await sleep(250); await o.keyboard.press('e'); const tea = o.locator('.item[data-id=tea]');
+    for (let i = 1; i <= 3; i++) { await tea.click(); await until(() => o.evaluate(i => BB.game.match.myInv().tea === i, i), 3000); }
+    await tea.scrollIntoViewIfNeeded(); await shot(o, 'shop-tea');
+    const full = await get(sO); check(full.tea === 3 && full.cu === 2 && await tea.isDisabled() && /full/.test(await tea.textContent()), '3 Ember teas for 6 Copper, and you cannot carry more');
+    await o.evaluate(() => BB.game.match.request('buy', 'tea')); await sleep(300); check((await get(sO)).tea === 3, 'also not with a trick'); await o.keyboard.press('e');
+    check((await o.textContent('#teaN')) === '3', 'the screen shows how many you have');
+    // Drinking.
+    await o.keyboard.press('t'); await sleep(300); check(/full health/.test(await toast(o)) && (await get(sO)).tea === 3, 'at full health no tea is wasted');
+    await stand(o, 8, 0); await stand(h, -8, 0); await sleep(300); await set(sO, 5); await sleep(250); check(/Press T/.test(await o.textContent('#prompt')), 'with low health the game reminds you');
+    const sip = o.evaluate(() => new Promise(r => { const m = BB.game.match, t0 = performance.now(); let t1 = 0, slow = 1, fill = 0; const f = () => { const d = m.drinking(m.mySlot); if (d && !t1) t1 = performance.now(); if (d) { slow = Math.min(slow, m.player.slowed); fill = Math.max(fill, parseFloat(document.getElementById('tea').style.getPropertyValue('--p'))); } if ((t1 && !d) || performance.now() - t0 > 5000) r({ s: (performance.now() - t1) / 1000, slow, fill, hp: m.players[m.mySlot].hp }); else requestAnimationFrame(f); }; f(); }));
+    await o.keyboard.press('t'); await sleep(700); await shot(o, 'drinking');
+    const busy = await o.evaluate(() => { const m = BB.game.match; m.request('place', 8, 5, 0, BB.B.CUBE); return m.held(); }), seen = await h.evaluate(s => { const m = BB.game.match; return m.drinking(s) && m.players[s].held; }, sO), s = await sip;
+    check(s.s > 1.3 && s.s < 2.1 && s.hp === 13 && s.slow === .5 && s.fill > 60 && busy === 'tea' && seen === 'tea' && (await get(sO)).tea === 2, 'drinking takes 1.5 s, slows you down, and gives 8 health; the other player sees it ' + JSON.stringify(s));
+    await set(sO, 5); await o.evaluate(() => { for (let i = 0; i < 8; i++) BB.game.match.request('drink'); }); await sleep(1100); const early = await get(sO); await sleep(900); const late = await get(sO);
+    check(early.hp === 5 && late.hp === 13 && late.tea === 1, 'asking 8 times at once still drinks one tea, not faster');
+    await set(sO, 17); await o.keyboard.press('t'); await sleep(2000); check((await get(sO)).hp === 20, 'never more than full health');
+    // A hit stops it.
+    const near = async () => { await stand(o, 8, 0); await stand(h, 8, 1); await h.evaluate(() => { BB.game.match.slot = 0; }); await sleep(300); };
+    await set(sO, 10, { tea: 1 }); await near(); await o.keyboard.press('t'); await sleep(500); const was = await get(sO); await h.evaluate(s => BB.game.match.request('hitp', s), sO); await sleep(1700); const hit = await get(sO);
+    check(was.drink && !hit.drink && hit.tea === 1 && hit.hp === 8 && /still have your tea/.test(await toast(o)), 'a hit stops the drinking, and you keep the tea');
+    // Knockouts.
+    await set(sH, 20, { cu: 0 }); await set(sO, 1); await near(); await h.evaluate(s => BB.game.match.request('hitp', s), sO);
+    check(await until(async () => (await get(sH)).cu === 2, 3000) && /Knockout! \+2 Copper/.test(await toast(h)), 'a knockout gives 2 Copper'); await shot(h, 'knockout');
+    check(await until(async () => (await get(sO)).alive, 8000) && (await get(sO)).tea === 1 && (await get(sO)).hp === 20, 'who was knocked out comes back with full health and keeps the tea');
+    await near(); await h.evaluate(s => BB.game.match.request('hitp', s), sO); await sleep(300); await o.evaluate(() => { BB.game.match.player.box.y = -60; });
+    check(await until(async () => (await get(sH)).cu === 4, 4000), 'also when they fall into the void after your hit');
+    await until(async () => (await get(sO)).alive, 8000); await sleep(400); await o.evaluate(() => { BB.game.match.player.box.y = -60; }); await until(async () => !(await get(sO)).alive, 4000); await sleep(300);
+    check((await get(sH)).cu === 4 && (await get(sO)).cu === 2, 'nobody is paid when you fall by yourself'); await until(async () => (await get(sO)).alive, 8000);
+    // The host leaves in the middle of a sip: the tea is still there, and works.
+    await set(sO, 5, { tea: 2 }); await sleep(200); await o.keyboard.press('t'); await sleep(500); await o.evaluate(() => { const m = BB.game.match, H = new BB.Host(m.room, m.info, m); window.took = [H.players[m.mySlot].inv.tea, H.players[m.mySlot].hp, H.players[m.mySlot].drink]; H.stop(); });
+    check((await o.evaluate(() => took)).join() === '2,5,0', 'a new host keeps your teas');
+    check(!errors.length, 'no errors ' + [...new Set(errors)].slice(0, 5).join(' | '));
+  },
+
   // Pages where nobody else can join: the pads say so, and you never wait in a queue.
   async offline(b) {
     const errors = [], open = async (url, before, size) => {

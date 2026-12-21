@@ -89,6 +89,12 @@ body.menu #game{cursor:auto}
 #hpFill{height:100%;width:100%;background:#5adf7a;transition:width .2s}
 #hpText{min-width:62px;text-align:right}
 #armor{font-weight:700;white-space:nowrap}
+/* Ember tea: a cup, how many you carry, and the key. The background fills while you drink. */
+#tea{display:flex;align-items:center;gap:4px;padding:1px 7px;border-radius:7px;border:1px solid #e8762e;font-weight:700;background:linear-gradient(90deg,rgba(232,118,46,.75) var(--p,0%),rgba(232,118,46,.14) var(--p,0%))}
+#tea svg{width:16px;height:16px}
+#tea kbd{font-size:10px;opacity:.7}
+#tea.none{opacity:.45}
+body.touch #tea kbd{display:none}
 #res{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 12px;font-size:12px;color:var(--quiet)}
 #res i,#shopRes i,.cost i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px}
 #res b{color:var(--ink)}

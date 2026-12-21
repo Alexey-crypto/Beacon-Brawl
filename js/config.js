@@ -103,6 +103,10 @@ BB.CONFIG = {
     grow:  { color: '#ffd24a', speed: 2 },                           // trees and ores on your island grow back this much faster
   },
 
+  // Ember tea: the healing item. A hit stops you from drinking, but you keep the tea.
+  TEA: { HEAL: 8, DRINK_S: 1.5, MAX: 3, WALK: 0.5 },   // health, seconds, most you can carry, walk speed while drinking
+  KO_REWARD: { cu: 2 },        // what you get for knocking somebody out
+
   // ---- Armor (index = tier). protect = share of damage blocked ------------
   ARMOR: [
     { id: 'basic',   name: 'Basic armor',   protect: 0.00, color: '#9a98ac' },
@@ -128,6 +132,7 @@ BB.CONFIG = {
     { id: 'sword',   group: 'Tools',  name: 'Sword',          desc: 'Hits players much harder',  cost: { cu: 6 },   give: { tool: 'sword' } },
     { id: 'pickaxe', group: 'Tools',  name: 'Pickaxe',        desc: 'Mines faster, hurts Beacons', cost: { wood: 10 }, give: { tool: 'pickaxe' } },
     { id: 'push',    group: 'Tools',  name: 'Push tool',      desc: 'Shoves players off the edge', cost: { ag: 4 }, give: { tool: 'push' } },
+    { id: 'tea',     group: 'Healing', name: 'Ember tea',     desc: '+8 health in 1.5 seconds. Carry up to 3', cost: { cu: 2 }, give: { tea: 1 } },
     { id: 'armor1',  group: 'Armor',  name: 'Copper armor',   desc: 'Blocks 15% of damage',      cost: { cu: 10 },  give: { armor: 1 } },
     { id: 'armor2',  group: 'Armor',  name: 'Silver armor',   desc: 'Blocks 30% of damage',      cost: { ag: 8 },   give: { armor: 2 } },
     { id: 'armor3',  group: 'Armor',  name: 'Gold armor',     desc: 'Blocks 45% of damage',      cost: { au: 6 },   give: { armor: 3 } },

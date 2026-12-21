@@ -17,7 +17,8 @@
 //  ['inv', slot, inventory, armor]     a player's items changed
 //  ['hp', slot, hp]                    a player's health changed
 //  ['hit', slot, kx, ky, kz, bySlot]   a player was hit (with knockback)
-//  ['ko', slot, bySlot, out, cause]    a player was knocked out (out=1: eliminated)
+//  ['ko', slot, bySlot, out, cause, paid]   a player was knocked out (out=1: eliminated, paid=1: bySlot got the reward)
+//  ['drink', slot, state]              Ember tea: 1 = starts drinking, 2 = finished, 0 = stopped (the tea is kept)
 //  ['spawn', slot]                     a player (re)spawned at home
 //  ['bcn', slot, hp, shield, broken, bySlot]   a Beacon changed
 //  ['up', slot, name]                  a Beacon got an upgrade ('heal', 'alarm' or 'grow')
@@ -28,7 +29,7 @@
 // =============================================================================
 (function () {
   const C = BB.CONFIG, B = BB.B;
-  const emptyInv = () => ({ wood: 0, cu: 0, ag: 0, au: 0, cr: 0, lum: 0, blocks: { cube: 0, round: 0, capsule: 0, ramp: 0, half: 0, copper: 0, silver: 0, crystal: 0 }, sword: false, pickaxe: false, push: false });
+  const emptyInv = () => ({ wood: 0, cu: 0, ag: 0, au: 0, cr: 0, lum: 0, tea: 0, blocks: { cube: 0, round: 0, capsule: 0, ramp: 0, half: 0, copper: 0, silver: 0, crystal: 0 }, sword: false, pickaxe: false, push: false });
   BB.emptyInv = emptyInv;
 
   BB.Host = class {
@@ -50,7 +51,7 @@
       this.players = info.players.map(p => ({
         peer: p.peer, name: p.name, slot: p.slot,
         hp: C.MAX_HP, armor: 0, inv: emptyInv(), alive: false, out: false, respawnAt: 0,
-        lastHitBy: -1, lastHitAt: 0, lastDamageAt: 0, lastRegen: 0, nextHit: 0, nextMine: 0, dig: null,
+        lastHitBy: -1, lastHitAt: 0, lastDamageAt: 0, lastRegen: 0, nextHit: 0, nextMine: 0, dig: null, drink: 0,
         pos: null, held: 'hand', present: false, ready: false, goneSince: 0, lastReq: 0,
       }));
       this.beacons = this.map.islands.map(() => ({ hp: C.BEACON_HP, shield: 0, shieldUntil: 0, broken: false, up: {}, near: new Set(), alarmAt: 0 }));
@@ -185,6 +186,8 @@
       if (type === 'void') return this.onVoid(p);
       if (!p.alive) return;
       const n = (v) => Math.round(Number(v)) || 0;
+      if (type === 'drink') return this.drink(p);
+      if (p.drink && type !== 'buy') return;   // your hands are busy while you drink
       if (type === 'mine') return this.mine(p, n(a[0]), n(a[1]), n(a[2]));
       if (type === 'dig') { p.dig = { x: n(a[0]), y: n(a[1]), z: n(a[2]), at: Date.now() }; return; }   // starts breaking a tough block
       if (type === 'place') return this.place(p, n(a[0]), n(a[1]), n(a[2]), n(a[3]));
@@ -291,8 +294,16 @@
       t.hp = Math.max(0, t.hp - dmg); t.lastHitBy = p.slot; t.lastHitAt = now; t.lastDamageAt = now;
       this.push(['hit', t.slot, +(dx / l * kb).toFixed(2), ky, +(dz / l * kb).toFixed(2), p.slot]);
       this.push(['hp', t.slot, t.hp]);
+      this.stopDrink(t);
       if (t.hp <= 0) this.ko(t, p.slot, 'hit');
     }
+
+    // Ember tea: takes a moment to drink (tick() finishes it).
+    drink(p) {
+      if (p.drink || !(p.inv.tea > 0) || p.hp >= C.MAX_HP) return;
+      p.drink = Date.now(); this.push(['drink', p.slot, 1]);
+    }
+    stopDrink(p) { if (p.drink) { p.drink = 0; this.push(['drink', p.slot, 0]); } }
 
     hitBeacon(p, slot) {
       const b = this.beacons[slot], now = Date.now();
@@ -314,6 +325,7 @@
       for (const [res, n] of Object.entries(item.cost)) if ((p.inv[res] || 0) < n) return;
       const g = item.give, b = this.beacons[p.slot];
       if (g.tool && p.inv[g.tool]) return;                 // already owned
+      if (g.tea && p.inv.tea >= C.TEA.MAX) return;         // cannot carry more
       if (g.armor && p.armor >= g.armor) return;           // already as good
       if ((g.shield || g.up || g.repair) && b.broken) return;   // nothing to protect
       if (g.up && b.up[g.up]) return;                      // already owned
@@ -321,6 +333,7 @@
       for (const [res, n] of Object.entries(item.cost)) p.inv[res] -= n;
       if (g.block) p.inv.blocks[g.block] += g.n;
       if (g.tool) p.inv[g.tool] = true;
+      if (g.tea) p.inv.tea += g.tea;
       if (g.armor) p.armor = g.armor;
       if (g.shield) { b.shield = C.BEACON_SHIELD_HP; b.shieldUntil = Date.now() + C.BEACON_SHIELD_S * 1000; this.push(['bcn', p.slot, b.hp, b.shield, 0, -1]); }
       if (g.up) { b.up[g.up] = true; this.push(['up', p.slot, g.up]); }
@@ -363,11 +376,15 @@
     }
 
     ko(p, by, cause) {
+      this.stopDrink(p);
       p.alive = false; p.hp = 0;
       const out = this.beacons[p.slot].broken;
       if (out) p.out = true; else p.respawnAt = Date.now() + C.RESPAWN_DELAY_S * 1000;
       if (!C.KEEP_ITEMS) { const keep = { sword: p.inv.sword, pickaxe: p.inv.pickaxe, push: p.inv.push }; p.inv = Object.assign(emptyInv(), keep); this.pushInv(p); }
-      this.push(['ko', p.slot, by, out ? 1 : 0, cause]);
+      // A small reward for whoever did it.
+      const k = by >= 0 && by !== p.slot ? this.players[by] : null, paid = !!k && !k.out;
+      if (paid) { for (const r in C.KO_REWARD) k.inv[r] += C.KO_REWARD[r]; this.pushInv(k); }
+      this.push(['ko', p.slot, by, out ? 1 : 0, cause, paid ? 1 : 0]);
       this.checkWin();
     }
 
@@ -445,6 +462,11 @@
         if (!p.present && !p.out) { if (!p.goneSince) p.goneSince = now; else if (now - p.goneSince > 6000) { p.out = true; p.alive = false; p.left = true; this.push(['ko', p.slot, -1, 1, 'left']); this.checkWin(); } }
         else p.goneSince = 0;
         if (!p.alive && !p.out && p.respawnAt && now >= p.respawnAt) this.spawn(p);
+        // Finished drinking?
+        if (p.drink && now - p.drink >= C.TEA.DRINK_S * 1000) {
+          p.drink = 0; p.inv.tea--; p.hp = Math.min(C.MAX_HP, p.hp + C.TEA.HEAL);
+          this.pushInv(p); this.push(['hp', p.slot, p.hp]); this.push(['drink', p.slot, 2]);
+        }
         // Health comes back by itself, and faster near a Beacon with the healing light.
         const U = C.UPGRADES.heal, glow = p.alive && p.hp < C.MAX_HP && this.has(p.slot, 'heal') && this.nearBeacon(p, p.slot, U.range);
         if (p.alive && p.hp < C.MAX_HP && now - p.lastDamageAt > (glow ? U.delayS : C.REGEN_DELAY_S) * 1000 && now - p.lastRegen > (glow ? U.everyS : C.REGEN_EVERY_S) * 1000) {

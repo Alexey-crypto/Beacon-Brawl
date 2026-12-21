@@ -94,6 +94,7 @@
         } else { ic.innerHTML = `<i style="background:${ORE_CSS[h]}"></i>`; n.textContent = inv[h] || 0; }
       });
       $('res').innerHTML = BB.RESOURCES.map(r => `<span><i style="background:${r.css}"></i>${r.name} <b>${inv[r.id] || 0}</b></span>`).join('');
+      $('teaN').textContent = inv.tea; $('tea').classList.toggle('none', !inv.tea);
       const tier = m.players[m.mySlot].armor;
       $('armor').textContent = C.ARMOR[tier].name;
       $('armor').style.color = C.ARMOR[tier].color;
@@ -137,6 +138,9 @@
       const P = m.player;
       const burst = P.burstReadyAt > now ? 'Speed burst ready in ' + Math.ceil((P.burstReadyAt - now) / 1000) + ' s' : '';
       $('power').textContent = burst;
+      // Ember tea: the cup fills up while you drink.
+      const me = m.players[m.mySlot], sipping = m.drinking(m.mySlot);
+      $('tea').style.setProperty('--p', sipping ? Math.min(100, (now - me.drinkAt) / C.TEA.DRINK_S / 10) + '%' : '0%');
       // The endgame timer.
       const g = m.started && !m.over && !m.info.practice && m.end, el = $('endgame');
       el.hidden = !g;
@@ -149,6 +153,7 @@
       // Prompts.
       let pr = '';
       if (!m.over && m.started && m.mySlot >= 0 && m.players[m.mySlot].alive) {
+        if (me.hp <= C.MAX_HP * 0.4 && me.inv.tea > 0 && !sipping) pr = touch ? 'Low health! Tap Drink for Ember tea' : 'Low health! Press T to drink Ember tea';
         if (m.nearShop() && !m.shopOpen) pr = touch ? 'Tap Shop to open your shop' : 'Press E to open your shop';
         if (g && g.edge < Infinity && g.edge > C.ENDGAME.LAST_RADIUS && Math.hypot(P.box.x - 0.5, P.box.z - 0.5) > g.edge - 5) pr = 'The ground breaks off here! Go to the middle';
       }
@@ -168,9 +173,9 @@
       const late = !!m.end && m.end.stage !== 'calm' && m.end.stage !== 'soon';   // the Beacons are fading
       $('shopBody').innerHTML = groups.map(g => `<h3>${g}</h3><div class="grid">` + C.SHOP.filter(i => i.group === g).map(item => {
         const cost = Object.entries(item.cost).map(([r, n]) => { const R = BB.RESOURCES.find(x => x.id === r); return `<span class="cost${(inv[r] || 0) < n ? ' short' : ''}"><i style="background:${R.css}"></i>${n} ${R.name}</span>`; }).join(' ');
-        const owned = (item.give.tool && inv[item.give.tool]) || (item.give.armor && me.armor >= item.give.armor) || ((item.give.shield || item.give.up || item.give.repair) && b.broken) || (item.give.up && b.up[item.give.up]) || (item.give.repair && (b.hp >= C.BEACON_HP || late));
+        const owned = (item.give.tool && inv[item.give.tool]) || (item.give.armor && me.armor >= item.give.armor) || (item.give.tea && inv.tea >= C.TEA.MAX) || ((item.give.shield || item.give.up || item.give.repair) && b.broken) || (item.give.up && b.up[item.give.up]) || (item.give.repair && (b.hp >= C.BEACON_HP || late));
         const afford = Object.entries(item.cost).every(([r, n]) => (inv[r] || 0) >= n);
-        return `<button class="item" data-id="${item.id}" ${owned || !afford ? 'disabled' : ''}><b>${item.name}</b><small>${item.desc}</small><span>${owned ? (item.group === 'Beacon' && b.broken ? 'Beacon broken' : item.give.repair ? (late ? 'Too late' : 'Full health') : 'Owned') : cost}</span></button>`;
+        return `<button class="item" data-id="${item.id}" ${owned || !afford ? 'disabled' : ''}><b>${item.name}</b><small>${item.desc}</small><span>${owned ? (item.group === 'Beacon' && b.broken ? 'Beacon broken' : item.give.tea ? 'You carry ' + inv.tea + ' (full)' : item.give.repair ? (late ? 'Too late' : 'Full health') : 'Owned') : cost}</span></button>`;
       }).join('') + '</div>').join('');
       $('shopRes').innerHTML = BB.RESOURCES.map(r => `<span><i style="background:${r.css}"></i>${inv[r.id] || 0}</span>`).join('');
       $('shopBody').querySelectorAll('.item').forEach(el => el.onclick = () => { m.buy(el.dataset.id); BB.audio.play('click'); });

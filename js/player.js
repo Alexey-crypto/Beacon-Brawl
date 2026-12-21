@@ -28,6 +28,7 @@ BB.LocalPlayer = class {
     this.gliding = false;
     this.burstUntil = 0;     // Copper: speed burst ends at this time
     this.burstReadyAt = 0;
+    this.slowed = 1;         // walk speed multiplier (drinking tea makes you slower)
     this.frozen = false;     // true while dead or waiting for the match to start
     this.moving = false;
     this.kb = new THREE.Vector3();   // knockback from hits (fades out)
@@ -110,6 +111,7 @@ BB.LocalPlayer = class {
     // Sprinting and the Copper burst do not add up: the faster one wins.
     let speed = C.WALK_SPEED * Math.max(now < this.burstUntil ? C.POWERS.copperBurstSpeed : 1, this.sprinting ? C.SPRINT_SPEED : 1);
     if (this.crouching) speed *= C.CROUCH_SPEED;
+    speed *= this.slowed;
     if (this.swimming) speed *= C.WATER.speed;
     if (len > 0) { dx /= Math.max(1, len); dz /= Math.max(1, len); this.yaw = Math.atan2(dx, dz); }
     // In first person your body always faces where you look (also when you walk sideways or back).

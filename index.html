@@ -95,6 +95,12 @@ body.menu #game{cursor:auto}
 #hpFill{height:100%;width:100%;background:#5adf7a;transition:width .2s}
 #hpText{min-width:62px;text-align:right}
 #armor{font-weight:700;white-space:nowrap}
+/* Ember tea: a cup, how many you carry, and the key. The background fills while you drink. */
+#tea{display:flex;align-items:center;gap:4px;padding:1px 7px;border-radius:7px;border:1px solid #e8762e;font-weight:700;background:linear-gradient(90deg,rgba(232,118,46,.75) var(--p,0%),rgba(232,118,46,.14) var(--p,0%))}
+#tea svg{width:16px;height:16px}
+#tea kbd{font-size:10px;opacity:.7}
+#tea.none{opacity:.45}
+body.touch #tea kbd{display:none}
 #res{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 12px;font-size:12px;color:var(--quiet)}
 #res i,#shopRes i,.cost i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px}
 #res b{color:var(--ink)}
@@ -241,14 +247,14 @@ body[data-scene=lobby] #touchpad .m{visibility:hidden}
   <div id="bottom">
     <div id="tip"></div>
     <div id="power"></div>
-    <div id="vitals"><span id="armor"></span><div id="hp"><div id="hpFill"></div></div><span id="hpText"></span></div>
+    <div id="vitals"><span id="armor"></span><div id="hp"><div id="hpFill"></div></div><span id="hpText"></span><span id="tea" class="none" title="Ember tea"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6h9v5a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3z" fill="#e8dcc0"/><path d="M3 7h7v1H3z" fill="#e8762e"/><path d="M11 7h2a1 1 0 0 1 1 1v1a2 2 0 0 1-2 2h-1" stroke="#e8dcc0" fill="none"/><path d="M5 1v3M8 1v3" stroke="#fff" stroke-opacity=".7"/></svg><b id="teaN">0</b><kbd>T</kbd></span></div>
     <div id="res"></div>
     <div id="hotbar"></div>
   </div>
   <div id="touchpad">
     <button data-act="power" class="m">Power</button><button data-act="bridge" class="m">Bridge</button><button data-act="shop" class="m">Shop</button>
     <button data-act="shape" class="m">Shape</button><button data-act="place" class="m">Place</button><button data-act="mine" class="big m">Hit</button>
-    <button data-act="view">View</button><button data-act="sprint">Sprint</button><button data-act="crouch">Crouch</button><button data-act="jump" class="big">Jump</button>
+    <button data-act="view">View</button><button data-act="sprint">Sprint</button><button data-act="crouch">Crouch</button><button data-act="jump" class="big">Jump</button><button data-act="drink" class="m">Drink</button>
   </div>
 </div>
 <div id="stick" hidden><div id="knob"></div></div>
@@ -287,6 +293,7 @@ body[data-scene=lobby] #touchpad .m{visibility:hidden}
       <ul>
         <li><kbd>Q</kbd>: change block (cube, rounded, capsule, ramp, half, copper, silver, crystal)</li>
         <li><kbd>E</kbd>: open the shop at your counter</li>
+        <li><kbd>T</kbd>: drink Ember tea (+8 health). It takes 1.5 seconds, and a hit stops you</li>
         <li><kbd>B</kbd>: light bridge (1 Crystal or Lumite, fades after 20 s)</li>
         <li><kbd>F</kbd>: Copper speed burst. Silver: double jump. Gold: harder hits. Crystal: hold <kbd>Space</kbd> to glide. Hold the ore to use its power.</li>
         <li><kbd>V</kbd>: switch between first person and third person</li>
@@ -296,6 +303,7 @@ body[data-scene=lobby] #touchpad .m{visibility:hidden}
     </div>
     <p><b>On a phone or tablet:</b> drag on the left side to walk, drag on the right side to look, and use the round buttons.</p>
     <p><b>Protect your Beacon:</b> build around it with Copper, Silver or Crystal blocks, which take much longer to break. Lumite from the middle island buys Beacon upgrades: a repair, faster healing, an alarm and faster ores.</p>
+    <p><b>Fighting:</b> every knockout gives you 2 Copper, which buys one Ember tea at your shop. You can carry 3.</p>
     <p>Trees and ores grow back after a while, but only when nobody is standing on the spot. Lumite only grows on the middle island.</p>
   </div>
 </div>

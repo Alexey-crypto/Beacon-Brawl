@@ -114,6 +114,10 @@ BB.CONFIG = {
     grow:  { color: '#ffd24a', speed: 2 },                           // trees and ores on your island grow back this much faster
   },
 
+  // Ember tea: the healing item. A hit stops you from drinking, but you keep the tea.
+  TEA: { HEAL: 8, DRINK_S: 1.5, MAX: 3, WALK: 0.5 },   // health, seconds, most you can carry, walk speed while drinking
+  KO_REWARD: { cu: 2 },        // what you get for knocking somebody out
+
   // ---- Armor (index = tier). protect = share of damage blocked ------------
   ARMOR: [
     { id: 'basic',   name: 'Basic armor',   protect: 0.00, color: '#9a98ac' },
@@ -139,6 +143,7 @@ BB.CONFIG = {
     { id: 'sword',   group: 'Tools',  name: 'Sword',          desc: 'Hits players much harder',  cost: { cu: 6 },   give: { tool: 'sword' } },
     { id: 'pickaxe', group: 'Tools',  name: 'Pickaxe',        desc: 'Mines faster, hurts Beacons', cost: { wood: 10 }, give: { tool: 'pickaxe' } },
     { id: 'push',    group: 'Tools',  name: 'Push tool',      desc: 'Shoves players off the edge', cost: { ag: 4 }, give: { tool: 'push' } },
+    { id: 'tea',     group: 'Healing', name: 'Ember tea',     desc: '+8 health in 1.5 seconds. Carry up to 3', cost: { cu: 2 }, give: { tea: 1 } },
     { id: 'armor1',  group: 'Armor',  name: 'Copper armor',   desc: 'Blocks 15% of damage',      cost: { cu: 10 },  give: { armor: 1 } },
     { id: 'armor2',  group: 'Armor',  name: 'Silver armor',   desc: 'Blocks 30% of damage',      cost: { ag: 8 },   give: { armor: 2 } },
     { id: 'armor3',  group: 'Armor',  name: 'Gold armor',     desc: 'Blocks 45% of damage',      cost: { au: 6 },   give: { armor: 3 } },
@@ -2098,7 +2103,7 @@ BB.Sky = class {
   };
 
   const HELD = {
-    sword: { c: 0xd8e0f0, s: [0.08, 0.08, 0.8] }, pickaxe: { c: 0x8a6a3a, s: [0.5, 0.1, 0.1] }, push: { c: 0x4ff0dc, s: [0.3, 0.3, 0.3] },
+    sword: { c: 0xd8e0f0, s: [0.08, 0.08, 0.8] }, pickaxe: { c: 0x8a6a3a, s: [0.5, 0.1, 0.1] }, push: { c: 0x4ff0dc, s: [0.3, 0.3, 0.3] }, tea: { c: 0xe8762e, s: [0.2, 0.22, 0.2] },
     block: { c: 0xe8e4f4, s: [0.28, 0.28, 0.28] }, cu: { c: 0xff8a3a, s: [0.22, 0.22, 0.22] }, ag: { c: 0xe6ecf4, s: [0.22, 0.22, 0.22] },
     au: { c: 0xffd23a, s: [0.22, 0.22, 0.22] }, cr: { c: 0xc08aff, s: [0.22, 0.22, 0.22] }, lum: { c: 0x4ff0dc, s: [0.22, 0.22, 0.22] },
   };
@@ -2515,6 +2520,7 @@ BB.LocalPlayer = class {
     this.gliding = false;
     this.burstUntil = 0;     // Copper: speed burst ends at this time
     this.burstReadyAt = 0;
+    this.slowed = 1;         // walk speed multiplier (drinking tea makes you slower)
     this.frozen = false;     // true while dead or waiting for the match to start
     this.moving = false;
     this.kb = new THREE.Vector3();   // knockback from hits (fades out)
@@ -2597,6 +2603,7 @@ BB.LocalPlayer = class {
     // Sprinting and the Copper burst do not add up: the faster one wins.
     let speed = C.WALK_SPEED * Math.max(now < this.burstUntil ? C.POWERS.copperBurstSpeed : 1, this.sprinting ? C.SPRINT_SPEED : 1);
     if (this.crouching) speed *= C.CROUCH_SPEED;
+    speed *= this.slowed;
     if (this.swimming) speed *= C.WATER.speed;
     if (len > 0) { dx /= Math.max(1, len); dz /= Math.max(1, len); this.yaw = Math.atan2(dx, dz); }
     // In first person your body always faces where you look (also when you walk sideways or back).
@@ -2995,6 +3002,9 @@ BB.audio = {
       case 'hit': return T(120, 0.12, 'sawtooth', 0.08, 60);                                       // you got hit
       case 'thwack': N(0.08, 0.08, 1300, 600, 'bandpass', 1.5); return T(210, 0.1, 'triangle', 0.05, 100);   // someone else got hit
       case 'heal': return T(520, 0.3, 'sine', 0.03, 780);
+      case 'sip': return [0, 0.45, 0.9].forEach(d => { N(0.16, 0.05, 900, 1700, 'bandpass', 3, d); T(260, 0.09, 'sine', 0.04, 180, d + 0.16); });   // drinking tea
+      case 'warm': return [392, 494, 587, 784].forEach((f, i) => T(f, 0.4, 'sine', 0.035, f * 1.01, i * 0.07));                              // the tea works
+      case 'reward': return [784, 1175].forEach((f, i) => T(f, 0.18, 'triangle', 0.05, undefined, 0.15 + i * 0.09));                       // a knockout pays
       case 'heartbeat': T(62, 0.12, 'sine', 0.12, 45); return T(58, 0.12, 'sine', 0.09, 42, 0.22);
       case 'ko': return T(300, 0.5, 'sawtooth', 0.07, 60);                                         // you were knocked out
       case 'koOther': return T(420, 0.35, 'triangle', 0.04, 130);
@@ -3420,7 +3430,8 @@ BB.music = {
 //  ['inv', slot, inventory, armor]     a player's items changed
 //  ['hp', slot, hp]                    a player's health changed
 //  ['hit', slot, kx, ky, kz, bySlot]   a player was hit (with knockback)
-//  ['ko', slot, bySlot, out, cause]    a player was knocked out (out=1: eliminated)
+//  ['ko', slot, bySlot, out, cause, paid]   a player was knocked out (out=1: eliminated, paid=1: bySlot got the reward)
+//  ['drink', slot, state]              Ember tea: 1 = starts drinking, 2 = finished, 0 = stopped (the tea is kept)
 //  ['spawn', slot]                     a player (re)spawned at home
 //  ['bcn', slot, hp, shield, broken, bySlot]   a Beacon changed
 //  ['up', slot, name]                  a Beacon got an upgrade ('heal', 'alarm' or 'grow')
@@ -3431,7 +3442,7 @@ BB.music = {
 // =============================================================================
 (function () {
   const C = BB.CONFIG, B = BB.B;
-  const emptyInv = () => ({ wood: 0, cu: 0, ag: 0, au: 0, cr: 0, lum: 0, blocks: { cube: 0, round: 0, capsule: 0, ramp: 0, half: 0, copper: 0, silver: 0, crystal: 0 }, sword: false, pickaxe: false, push: false });
+  const emptyInv = () => ({ wood: 0, cu: 0, ag: 0, au: 0, cr: 0, lum: 0, tea: 0, blocks: { cube: 0, round: 0, capsule: 0, ramp: 0, half: 0, copper: 0, silver: 0, crystal: 0 }, sword: false, pickaxe: false, push: false });
   BB.emptyInv = emptyInv;
 
   BB.Host = class {
@@ -3453,7 +3464,7 @@ BB.music = {
       this.players = info.players.map(p => ({
         peer: p.peer, name: p.name, slot: p.slot,
         hp: C.MAX_HP, armor: 0, inv: emptyInv(), alive: false, out: false, respawnAt: 0,
-        lastHitBy: -1, lastHitAt: 0, lastDamageAt: 0, lastRegen: 0, nextHit: 0, nextMine: 0, dig: null,
+        lastHitBy: -1, lastHitAt: 0, lastDamageAt: 0, lastRegen: 0, nextHit: 0, nextMine: 0, dig: null, drink: 0,
         pos: null, held: 'hand', present: false, ready: false, goneSince: 0, lastReq: 0,
       }));
       this.beacons = this.map.islands.map(() => ({ hp: C.BEACON_HP, shield: 0, shieldUntil: 0, broken: false, up: {}, near: new Set(), alarmAt: 0 }));
@@ -3588,6 +3599,8 @@ BB.music = {
       if (type === 'void') return this.onVoid(p);
       if (!p.alive) return;
       const n = (v) => Math.round(Number(v)) || 0;
+      if (type === 'drink') return this.drink(p);
+      if (p.drink && type !== 'buy') return;   // your hands are busy while you drink
       if (type === 'mine') return this.mine(p, n(a[0]), n(a[1]), n(a[2]));
       if (type === 'dig') { p.dig = { x: n(a[0]), y: n(a[1]), z: n(a[2]), at: Date.now() }; return; }   // starts breaking a tough block
       if (type === 'place') return this.place(p, n(a[0]), n(a[1]), n(a[2]), n(a[3]));
@@ -3694,8 +3707,16 @@ BB.music = {
       t.hp = Math.max(0, t.hp - dmg); t.lastHitBy = p.slot; t.lastHitAt = now; t.lastDamageAt = now;
       this.push(['hit', t.slot, +(dx / l * kb).toFixed(2), ky, +(dz / l * kb).toFixed(2), p.slot]);
       this.push(['hp', t.slot, t.hp]);
+      this.stopDrink(t);
       if (t.hp <= 0) this.ko(t, p.slot, 'hit');
     }
+
+    // Ember tea: takes a moment to drink (tick() finishes it).
+    drink(p) {
+      if (p.drink || !(p.inv.tea > 0) || p.hp >= C.MAX_HP) return;
+      p.drink = Date.now(); this.push(['drink', p.slot, 1]);
+    }
+    stopDrink(p) { if (p.drink) { p.drink = 0; this.push(['drink', p.slot, 0]); } }
 
     hitBeacon(p, slot) {
       const b = this.beacons[slot], now = Date.now();
@@ -3717,6 +3738,7 @@ BB.music = {
       for (const [res, n] of Object.entries(item.cost)) if ((p.inv[res] || 0) < n) return;
       const g = item.give, b = this.beacons[p.slot];
       if (g.tool && p.inv[g.tool]) return;                 // already owned
+      if (g.tea && p.inv.tea >= C.TEA.MAX) return;         // cannot carry more
       if (g.armor && p.armor >= g.armor) return;           // already as good
       if ((g.shield || g.up || g.repair) && b.broken) return;   // nothing to protect
       if (g.up && b.up[g.up]) return;                      // already owned
@@ -3724,6 +3746,7 @@ BB.music = {
       for (const [res, n] of Object.entries(item.cost)) p.inv[res] -= n;
       if (g.block) p.inv.blocks[g.block] += g.n;
       if (g.tool) p.inv[g.tool] = true;
+      if (g.tea) p.inv.tea += g.tea;
       if (g.armor) p.armor = g.armor;
       if (g.shield) { b.shield = C.BEACON_SHIELD_HP; b.shieldUntil = Date.now() + C.BEACON_SHIELD_S * 1000; this.push(['bcn', p.slot, b.hp, b.shield, 0, -1]); }
       if (g.up) { b.up[g.up] = true; this.push(['up', p.slot, g.up]); }
@@ -3766,11 +3789,15 @@ BB.music = {
     }
 
     ko(p, by, cause) {
+      this.stopDrink(p);
       p.alive = false; p.hp = 0;
       const out = this.beacons[p.slot].broken;
       if (out) p.out = true; else p.respawnAt = Date.now() + C.RESPAWN_DELAY_S * 1000;
       if (!C.KEEP_ITEMS) { const keep = { sword: p.inv.sword, pickaxe: p.inv.pickaxe, push: p.inv.push }; p.inv = Object.assign(emptyInv(), keep); this.pushInv(p); }
-      this.push(['ko', p.slot, by, out ? 1 : 0, cause]);
+      // A small reward for whoever did it.
+      const k = by >= 0 && by !== p.slot ? this.players[by] : null, paid = !!k && !k.out;
+      if (paid) { for (const r in C.KO_REWARD) k.inv[r] += C.KO_REWARD[r]; this.pushInv(k); }
+      this.push(['ko', p.slot, by, out ? 1 : 0, cause, paid ? 1 : 0]);
       this.checkWin();
     }
 
@@ -3848,6 +3875,11 @@ BB.music = {
         if (!p.present && !p.out) { if (!p.goneSince) p.goneSince = now; else if (now - p.goneSince > 6000) { p.out = true; p.alive = false; p.left = true; this.push(['ko', p.slot, -1, 1, 'left']); this.checkWin(); } }
         else p.goneSince = 0;
         if (!p.alive && !p.out && p.respawnAt && now >= p.respawnAt) this.spawn(p);
+        // Finished drinking?
+        if (p.drink && now - p.drink >= C.TEA.DRINK_S * 1000) {
+          p.drink = 0; p.inv.tea--; p.hp = Math.min(C.MAX_HP, p.hp + C.TEA.HEAL);
+          this.pushInv(p); this.push(['hp', p.slot, p.hp]); this.push(['drink', p.slot, 2]);
+        }
         // Health comes back by itself, and faster near a Beacon with the healing light.
         const U = C.UPGRADES.heal, glow = p.alive && p.hp < C.MAX_HP && this.has(p.slot, 'heal') && this.nearBeacon(p, p.slot, U.range);
         if (p.alive && p.hp < C.MAX_HP && now - p.lastDamageAt > (glow ? U.delayS : C.REGEN_DELAY_S) * 1000 && now - p.lastRegen > (glow ? U.everyS : C.REGEN_EVERY_S) * 1000) {
@@ -3964,7 +3996,7 @@ BB.music = {
       this.mySlot = this.me ? this.me.slot : -1;
 
       // What this screen knows about every player and Beacon (a mirror of the host).
-      this.players = info.players.map(p => ({ ...p, hp: C.MAX_HP, armor: 0, inv: BB.emptyInv(), alive: false, out: false, av: null, target: null, flags: 0, held: 'hand' }));
+      this.players = info.players.map(p => ({ ...p, hp: C.MAX_HP, armor: 0, inv: BB.emptyInv(), alive: false, out: false, drinkAt: 0, av: null, target: null, flags: 0, held: 'hand' }));
       this.beacons = this.map.islands.map(() => ({ hp: C.BEACON_HP, shield: 0, broken: false, up: {} }));
       this.beaconViews = this.map.islands.map(isl => new BB.BeaconView(this.scene, this.sky, isl.beacon, BB.TEAMS[isl.slot].color));
       // Middle island glow (Lumite).
@@ -4026,7 +4058,7 @@ BB.music = {
     }
 
     posArr() { const b = this.player.box, r = v => Math.round(v * 100) / 100; return [r(b.x), r(b.y), r(b.z), r(this.player.yaw)]; }
-    held() { const h = HOTBAR[this.slot]; const inv = this.myInv(); if (!inv) return 'hand'; if ((h === 'sword' || h === 'pickaxe' || h === 'push') && !inv[h]) return 'hand'; return h; }
+    held() { if (this.drinking(this.mySlot)) return 'tea'; const h = HOTBAR[this.slot]; const inv = this.myInv(); if (!inv) return 'hand'; if ((h === 'sword' || h === 'pickaxe' || h === 'push') && !inv[h]) return 'hand'; return h; }
     myInv() { return this.mySlot >= 0 ? this.players[this.mySlot].inv : null; }
     has(res) { const inv = this.myInv(); return !!inv && inv[res] > 0; }
 
@@ -4060,6 +4092,7 @@ BB.music = {
       if (!v || typeof v !== 'object') return inv;
       for (const r of BB.RESOURCES) inv[r.id] = n(v[r.id]);
       for (const b in inv.blocks) inv.blocks[b] = n(v.blocks && v.blocks[b]);
+      inv.tea = Math.min(C.TEA.MAX, n(v.tea));
       for (const t of ['sword', 'pickaxe', 'push']) inv[t] = v[t] === true;
       return inv;
     }
@@ -4132,14 +4165,17 @@ BB.music = {
           break;
         }
         case 'ko': {
-          const [, s, by, out, cause] = ev, p = this.players[s]; if (!p) break;
-          p.alive = false; p.out = !!out; p.hp = 0;
+          const [, s, by, out, cause, paid] = ev, p = this.players[s]; if (!p) break;
+          p.drinkAt = 0; p.alive = false; p.out = !!out; p.hp = 0;
           if (s === me) BB.hud.updateHealth(this);
           const who = nameOf(s);
           let text = cause === 'left' ? who + ' left the match' : by >= 0 ? nameOf(by) + ' knocked out ' + who : cause === 'void' ? who + ' fell into the void' : who + ' was knocked out';
           if (out && cause !== 'left') text += ' — eliminated';
           BB.hud.feed(text, team(s).css);
           if (s !== me) BB.audio.play(out && cause !== 'left' ? 'eliminated' : 'koOther', 0.6);
+          if (paid && by === me) {   // your reward
+            BB.hud.toast('Knockout! ' + BB.RESOURCES.filter(r => C.KO_REWARD[r.id]).map(r => '+' + C.KO_REWARD[r.id] + ' ' + r.name).join(', ')); BB.audio.play('reward');
+          }
           if (s === me) {
             BB.audio.play('ko');
             if (out) BB.audio.play('eliminated');
@@ -4152,7 +4188,7 @@ BB.music = {
         }
         case 'spawn': {
           const p = this.players[ev[1]]; if (!p) break;
-          p.alive = true; p.hp = C.MAX_HP;
+          p.alive = true; p.hp = C.MAX_HP; p.drinkAt = 0;
           const isl = this.map.islands[ev[1]];
           p.target = [isl.spawn[0], isl.spawn[1], isl.spawn[2], isl.faceYaw]; p.av.position.set(...isl.spawn);
           if (ev[1] === me) {
@@ -4183,6 +4219,15 @@ BB.music = {
           else if (by >= 0 && by === me) BB.audio.play('beacon');
           BB.hud.updateBeacons(this);
           if (s === me && this.shopOpen) BB.hud.renderShop(this);
+          break;
+        }
+        case 'drink': {   // Ember tea
+          const p = this.players[ev[1]]; if (!p) break;
+          p.drinkAt = ev[2] === 1 ? performance.now() : 0;
+          if (ev[1] !== me) { if (ev[2]) BB.audio.at(ev[2] === 1 ? 'sip' : 'heal', p.av.position.x, p.av.position.y + 1, p.av.position.z, 0, 14); break; }
+          if (ev[2] === 1) BB.audio.play('sip');
+          else if (ev[2] === 2) { BB.hud.toast('+' + C.TEA.HEAL + ' health'); BB.audio.play('warm'); }
+          else if (p.alive) { BB.hud.toast('You were hit! You still have your tea'); BB.audio.play('deny'); }
           break;
         }
         case 'up': {   // a Beacon got an upgrade
@@ -4238,7 +4283,7 @@ BB.music = {
           else if ((!ev[2] && p.alive) || (ev[3] && !p.out)) this.apply(['ko', ev[1], -1, ev[3], 'sync']);
           break;
         }
-        case 'host': if (this.players.some(p => p.peer === ev[1])) this.hostPeer = ev[1]; BB.hud.feed('A new player is hosting the match', '#9a98c8'); BB.audio.play('notify'); break;
+        case 'host': for (const p of this.players) p.drinkAt = 0; if (this.players.some(p => p.peer === ev[1])) this.hostPeer = ev[1]; BB.hud.feed('A new player is hosting the match', '#9a98c8'); BB.audio.play('notify'); break;
       }
     }
 
@@ -4326,6 +4371,13 @@ BB.music = {
     openShop() { this.shopOpen = true; this.game.input.release(); this.game.input.enabled = false; BB.hud.openShop(this); BB.audio.play('open'); }
     closeShop() { if (!this.shopOpen) return; this.shopOpen = false; this.game.input.enabled = true; BB.hud.closeShop(); BB.audio.play('close'); if (!this.over && !this.game.input.menuOpen()) this.game.input.capture(); }
     buy(id) { this.request('buy', id); }
+    // Is this player drinking tea right now? (The extra second: in case the end was never reported.)
+    drinking(slot) { const p = this.players[slot]; return !!p && p.drinkAt > 0 && performance.now() - p.drinkAt < (C.TEA.DRINK_S + 1) * 1000; }
+    drinkTea() {
+      const p = this.players[this.mySlot];
+      const no = !p.inv.tea ? 'No Ember tea. Buy it at your shop' : p.hp >= C.MAX_HP ? 'You already have full health' : '';
+      if (no) { BB.hud.toast(no); BB.audio.play('deny'); } else this.request('drink');
+    }
 
     // ---- every frame ---------------------------------------------------------------
     update(dt) {
@@ -4348,7 +4400,9 @@ BB.music = {
       if (inp.took('key:e') || inp.took('shop')) { if (this.shopOpen) this.closeShop(); else if (alive && this.nearShop()) this.openShop(); else BB.audio.play('deny'); }
       if (this.shopOpen && (inp.took('key:escape') || !this.nearShop())) this.closeShop();
 
-      // Move.
+      // Move (slower while you drink).
+      const busy = this.drinking(this.mySlot);
+      P.slowed = busy ? C.TEA.WALK : 1;
       P.update(dt, inp, held, r => this.has(r));
       if (alive && P.box.y < C.VOID_Y && (!this.voidSent || now - this.voidAt > 2000)) {
         if (!this.voidSent) BB.audio.play('fall');
@@ -4357,7 +4411,8 @@ BB.music = {
       if (P.box.y < -200) { P.box.y = -200; P.vel.y = 0; }   // deep enough: stop falling
 
       // Powers and light bridge.
-      const free = alive && inp.enabled;   // not while the shop is open
+      const free = alive && inp.enabled && !busy;   // not while the shop is open, or your hands are busy with tea
+      if (free && (inp.took('key:t') || inp.took('drink'))) this.drinkTea();
       if (free && (inp.took('key:f') || inp.took('power'))) {
         if (held === 'cu' && this.has('cu')) { if (P.tryBurst(now)) { BB.audio.play('power'); BB.hud.toast('Copper speed burst!'); } else { BB.hud.toast('Speed burst is recharging'); BB.audio.play('recharge'); } }
         else { BB.hud.toast(BB.hud.powerHint(held)); BB.audio.play('deny'); }
@@ -4376,13 +4431,13 @@ BB.music = {
       if (this.outline.visible) this.outline.position.set(target.x + 0.5, target.y + 0.5, target.z + 0.5);
       let swinging = false;
       // While you mine, your character turns to face where you are looking.
-      if (alive && inp.mining && !P.frozen) P.yaw = Math.atan2(-Math.sin(P.camYaw), -Math.cos(P.camYaw));
+      if (alive && inp.mining && !busy && !P.frozen) P.yaw = Math.atan2(-Math.sin(P.camYaw), -Math.cos(P.camYaw));
       // You can only break a block that is in front of your character (not
       // beside you, behind you or right under your feet).
       // Mining also has a shorter reach than building: MINE_REACH blocks.
       const inFront = t => BB.util.inFront(P.box.x, P.box.z, P.yaw, t.x + 0.5, t.z + 0.5, C.MINE_FRONT_COS, 0.45) &&
         Math.hypot(t.x + 0.5 - P.box.x, t.y + 0.5 - (P.box.y + 1.5), t.z + 0.5 - P.box.z) <= C.MINE_REACH;
-      if (alive && inp.mining && target && (target.kind === 'player' || inFront(target))) {
+      if (alive && inp.mining && !busy && target && (target.kind === 'player' || inFront(target))) {
         if (target.kind === 'player' || target.id === B.CORE) {
           if (now >= this.nextSwing) {
             this.nextSwing = now + (target.kind === 'player' ? C.HIT_COOLDOWN_S * 1000 : 350);
@@ -4896,6 +4951,7 @@ BB.music = {
         } else { ic.innerHTML = `<i style="background:${ORE_CSS[h]}"></i>`; n.textContent = inv[h] || 0; }
       });
       $('res').innerHTML = BB.RESOURCES.map(r => `<span><i style="background:${r.css}"></i>${r.name} <b>${inv[r.id] || 0}</b></span>`).join('');
+      $('teaN').textContent = inv.tea; $('tea').classList.toggle('none', !inv.tea);
       const tier = m.players[m.mySlot].armor;
       $('armor').textContent = C.ARMOR[tier].name;
       $('armor').style.color = C.ARMOR[tier].color;
@@ -4939,6 +4995,9 @@ BB.music = {
       const P = m.player;
       const burst = P.burstReadyAt > now ? 'Speed burst ready in ' + Math.ceil((P.burstReadyAt - now) / 1000) + ' s' : '';
       $('power').textContent = burst;
+      // Ember tea: the cup fills up while you drink.
+      const me = m.players[m.mySlot], sipping = m.drinking(m.mySlot);
+      $('tea').style.setProperty('--p', sipping ? Math.min(100, (now - me.drinkAt) / C.TEA.DRINK_S / 10) + '%' : '0%');
       // The endgame timer.
       const g = m.started && !m.over && !m.info.practice && m.end, el = $('endgame');
       el.hidden = !g;
@@ -4951,6 +5010,7 @@ BB.music = {
       // Prompts.
       let pr = '';
       if (!m.over && m.started && m.mySlot >= 0 && m.players[m.mySlot].alive) {
+        if (me.hp <= C.MAX_HP * 0.4 && me.inv.tea > 0 && !sipping) pr = touch ? 'Low health! Tap Drink for Ember tea' : 'Low health! Press T to drink Ember tea';
         if (m.nearShop() && !m.shopOpen) pr = touch ? 'Tap Shop to open your shop' : 'Press E to open your shop';
         if (g && g.edge < Infinity && g.edge > C.ENDGAME.LAST_RADIUS && Math.hypot(P.box.x - 0.5, P.box.z - 0.5) > g.edge - 5) pr = 'The ground breaks off here! Go to the middle';
       }
@@ -4970,9 +5030,9 @@ BB.music = {
       const late = !!m.end && m.end.stage !== 'calm' && m.end.stage !== 'soon';   // the Beacons are fading
       $('shopBody').innerHTML = groups.map(g => `<h3>${g}</h3><div class="grid">` + C.SHOP.filter(i => i.group === g).map(item => {
         const cost = Object.entries(item.cost).map(([r, n]) => { const R = BB.RESOURCES.find(x => x.id === r); return `<span class="cost${(inv[r] || 0) < n ? ' short' : ''}"><i style="background:${R.css}"></i>${n} ${R.name}</span>`; }).join(' ');
-        const owned = (item.give.tool && inv[item.give.tool]) || (item.give.armor && me.armor >= item.give.armor) || ((item.give.shield || item.give.up || item.give.repair) && b.broken) || (item.give.up && b.up[item.give.up]) || (item.give.repair && (b.hp >= C.BEACON_HP || late));
+        const owned = (item.give.tool && inv[item.give.tool]) || (item.give.armor && me.armor >= item.give.armor) || (item.give.tea && inv.tea >= C.TEA.MAX) || ((item.give.shield || item.give.up || item.give.repair) && b.broken) || (item.give.up && b.up[item.give.up]) || (item.give.repair && (b.hp >= C.BEACON_HP || late));
         const afford = Object.entries(item.cost).every(([r, n]) => (inv[r] || 0) >= n);
-        return `<button class="item" data-id="${item.id}" ${owned || !afford ? 'disabled' : ''}><b>${item.name}</b><small>${item.desc}</small><span>${owned ? (item.group === 'Beacon' && b.broken ? 'Beacon broken' : item.give.repair ? (late ? 'Too late' : 'Full health') : 'Owned') : cost}</span></button>`;
+        return `<button class="item" data-id="${item.id}" ${owned || !afford ? 'disabled' : ''}><b>${item.name}</b><small>${item.desc}</small><span>${owned ? (item.group === 'Beacon' && b.broken ? 'Beacon broken' : item.give.tea ? 'You carry ' + inv.tea + ' (full)' : item.give.repair ? (late ? 'Too late' : 'Full health') : 'Owned') : cost}</span></button>`;
       }).join('') + '</div>').join('');
       $('shopRes').innerHTML = BB.RESOURCES.map(r => `<span><i style="background:${r.css}"></i>${inv[r.id] || 0}</span>`).join('');
       $('shopBody').querySelectorAll('.item').forEach(el => el.onclick = () => { m.buy(el.dataset.id); BB.audio.play('click'); });

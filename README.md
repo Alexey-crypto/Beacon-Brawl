@@ -83,6 +83,7 @@ The tests use a simulated Arena room, not the real one.
 | Choose item | 1–9 or wheel | Tap the hotbar |
 | Change block shape | Q | Shape |
 | Shop (at your counter) | E | Shop |
+| Drink Ember tea | T | Drink |
 | Light bridge | B | Bridge |
 | Copper speed burst | F | Power |
 | Help | H | ? button |
@@ -113,6 +114,8 @@ The tests use a simulated Arena room, not the real one.
 - **Matchmaking:** step on the Duels or Normal pad. Each mode has its own queue; stepping on the other pad switches. When 2 (Duels) or 4 (Normal) players are in, a 15 s countdown runs, then everyone teleports to their island. Extra players wait for the next match.
 - **Strong blocks:** Copper, Silver and Crystal blocks take 1.2, 2.5 and 5 seconds to break with a pickaxe (twice as long by hand); a cube takes 0.5. The host measures the time, so nobody can break them faster.
 - **Beacon upgrades** cost Lumite, which only grows on the middle island: Beacon repair (+20 health, until the Beacons fade), healing light (you heal faster near your Beacon), alarm light (warns you when somebody comes near it) and growth light (trees and ores on your island grow back twice as fast). They work until your Beacon breaks. Small colored lights around a Beacon show which upgrades it has. Numbers: `UPGRADES` and `SHOP` in `config.js`.
+- **Ember tea** is the healing item: 2 Copper at the shop, +8 health, and you can carry 3. Drinking takes 1.5 seconds; you walk slowly and cannot hit, mine or build meanwhile. A hit stops you, but you keep the tea. Numbers: `TEA` in `config.js`.
+- **Knockout reward:** knocking somebody out gives you 2 Copper, also when you pushed them into the void (`KO_REWARD` in `config.js`).
 - **Endgame:** every match ends. After 10 minutes all Beacons fade, equally fast (a warning comes 1 minute before). Two minutes later the map crumbles from the outside toward the middle island, 1 block every 4 seconds. The edge stops around the middle for 45 seconds, then the rest goes too. The last one standing wins; if several players are still standing when the very last ground goes, the most health wins, and equal health is a draw. A match lasts at most about 17 minutes. All times are in `ENDGAME` in `config.js`; practice has no endgame.
 - **Map:** 4 equal player islands (30 wide), or 2 that face each other in Duels, around a middle island (24 wide), all at the same height.
 - **Middle island (the Lumite Crater):** exactly the same from all 4 sides. A cobblestone path with two lantern gate posts faces each player island. In the center is a crater, two steps deep, with a Lumite spire, Lumite crystals and a floating teal crystal; grabbing Lumite puts you below anyone on the brick rim. Ruined walls on the diagonals give cover. Underneath: 8 gold, 8 Lumite, and the single bottom tip is Lumite.
@@ -126,7 +129,7 @@ The tests use a simulated Arena room, not the real one.
   - Wood and ores grow back (60 s; Lumite 180 s), but only when no player stands in or touches the spot.
   - Terrain and player blocks never grow back.
 - **Building:** cube, rounded cube, capsule, ramp and half block, snapped to the grid. You walk up half blocks and ramps without jumping.
-- **Shop:** blocks, strong blocks, sword, pickaxe, push tool, armor tiers (Copper 10, Silver 8, Gold 6, Crystal 4, Lumite 3), a Beacon shield and Beacon upgrades. All prices live in `js/config.js`.
+- **Shop:** blocks, strong blocks, Ember tea, sword, pickaxe, push tool, armor tiers (Copper 10, Silver 8, Gold 6, Crystal 4, Lumite 3), a Beacon shield and Beacon upgrades. All prices live in `js/config.js`.
 - **Beacons:** health, shield bubble, flicker when damaged, and a sky beam that goes dark when broken. While your Beacon stands you respawn after 4 s. After it breaks, your next knockout eliminates you. The last player standing wins, and everyone returns to the lobby.
 - **Light bridges:** 1 Crystal or Lumite makes a 14-block bridge of light that fades after 20 s.
 - **Ore powers:** see the list under Controls.
