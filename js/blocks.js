@@ -466,11 +466,11 @@
     }
     return bits[name];
   };
-  // A small picture of one tile, used for hotbar icons.
-  BB.tileDataURL = function (name, size = 32) {
+  // A small picture (a canvas) of one tile, used for hotbar icons.
+  BB.tilePicture = function (name, size = 32) {
     const t = TILE[name]; const c = document.createElement('canvas'); c.width = c.height = size;
     const g = c.getContext('2d'); g.imageSmoothingEnabled = false;
     g.drawImage(color, t.col * SLOT + GUT, t.row * SLOT + GUT, S, S, 0, 0, size, size);
-    return c.toDataURL();
+    return c;
   };
 })();

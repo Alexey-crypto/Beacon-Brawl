@@ -76,7 +76,7 @@ BB.Input = class {
       if (this.locked) this.lockFailed = false;
     });
     const failed = () => {
-      if (!this.lockFailed && !this.lockHintShown && BB.hud) {
+      if (!this.touch && !this.lockFailed && !this.lockHintShown && BB.hud) {
         this.lockHintShown = true;
         BB.hud.toast('Move the mouse to look around. The left and right arrow keys turn you too.');
       }

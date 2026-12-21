@@ -95,7 +95,7 @@ BB.Sky = class {
     this.scene.add(this.flies.pts);
   }
   updateFlies(night) {
-    const F = this.flies, t = performance.now() / 1000;
+    const F = this.flies, t = BB.now() / 1000;
     F.pts.visible = night > 0.2;
     if (!F.pts.visible) return;
     const pos = F.pts.geometry.attributes.position, col = F.pts.geometry.attributes.color;
@@ -112,7 +112,7 @@ BB.Sky = class {
   // Time of day from 0 to 1 (0 = 6:00 sunrise, 0.25 = noon, 0.5 = 18:00, 0.75 = midnight).
   static timeOfDay() {
     const L = BB.CONFIG.DAY_LENGTH_S * 1000;
-    return ((Date.now() % L) / L + (BB.timeOffset || 0)) % 1;
+    return ((BB.today() % L) / L + (BB.timeOffset || 0)) % 1;
   }
   static clockText() {
     const tod = BB.Sky.timeOfDay(), hr = (6 + tod * 24) % 24, hh = Math.floor(hr), mm = Math.floor((hr - hh) * 60);

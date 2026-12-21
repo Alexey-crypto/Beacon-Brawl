@@ -61,7 +61,7 @@ BB.LocalPlayer = class {
 
   // held = the item in your hand ('cu', 'ag', 'cr' ... decide your powers), has(res) = do you own that ore.
   update(dt, input, held, has) {
-    const C = BB.CONFIG, now = performance.now(), W = this.world, b = this.box, A = BB.audio;
+    const C = BB.CONFIG, now = BB.now(), W = this.world, b = this.box, A = BB.audio;
     // ---- camera turning ----
     if (input.took('key:v') || input.took('view')) {
       this.firstPerson = !this.firstPerson;

@@ -229,16 +229,16 @@
     // Rebuild changed chunks (a few per frame so the game never freezes).
     update(budget = 6) {
       // Make the water flow and wave.
-      const t = performance.now() / 1000;
+      const t = BB.now() / 1000;
       BB._water.time.value = t;
       BB._water.tex.offset.set((t * 0.05) % 1, (t * 0.03) % 1);
       // Stop after a few milliseconds too, so lighting work never makes a frame stutter.
       let n = 0;
-      const start = performance.now();
+      const start = BB.now();
       for (const k of this.dirty) {
         this.dirty.delete(k);
         this.buildChunk(k);
-        if (++n >= budget || (budget !== Infinity && performance.now() - start > 6)) break;
+        if (++n >= budget || (budget !== Infinity && BB.now() - start > 6)) break;
       }
     }
 

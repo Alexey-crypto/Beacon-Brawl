@@ -57,6 +57,8 @@ label.f{display:block;font-weight:500;margin:14px 0 6px;font-size:14px;color:var
 body[data-scene=match] #net{top:auto;bottom:12px;left:12px;transform:none}
 #helpBtn{position:absolute;top:10px;right:12px;width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--panel);font-weight:700;cursor:pointer}
 #musicBtn{position:absolute;top:10px;right:60px;width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--panel);font-weight:700;cursor:pointer}
+#practiceBtn{position:absolute;top:58px;left:50%;transform:translateX(-50%);min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--accent);background:var(--panel);font-weight:700;cursor:pointer;white-space:nowrap}
+body[data-scene=match] #practiceBtn{top:10px}
 #statsBtn{position:absolute;top:10px;right:108px;width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--panel);cursor:pointer;display:grid;place-items:center}
 body[data-scene=match] #statsBtn{display:none}
 #musicBtn.off{opacity:.45;text-decoration:line-through}
@@ -102,8 +104,8 @@ body[data-scene=match] #statsBtn{display:none}
 body.over #bottom,body.over #touchpad,body.over #cross,body.over #feed{display:none}
 body.over #banner{top:52%;width:min(480px,94vw);background:rgba(12,10,32,.82)}
 #toLobby{margin-top:14px;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-weight:700;cursor:pointer;pointer-events:auto}
-#queue{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--accent);border-radius:12px;padding:8px 8px 8px 16px;max-width:94vw}
-#queue button{min-height:40px;padding:0 14px;border-radius:9px;border:1px solid var(--line);background:#1b1738;cursor:pointer}
+#queue{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--accent);border-radius:12px;padding:8px 8px 8px 16px;width:max-content;max-width:94vw}
+#queue button{min-height:40px;white-space:nowrap;padding:0 14px;border-radius:9px;border:1px solid var(--line);background:#1b1738;cursor:pointer}
 #bottom{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:grid;justify-items:center;gap:6px;width:min(620px,96vw)}
 body[data-scene=lobby] #bottom,body[data-scene=lobby] #beacons{display:none}
 /* No mouse cursor over the game itself while playing (the crosshair shows where you aim); it comes back in menus */
@@ -131,7 +133,7 @@ body.touch .carry kbd{display:none}
 .slot .k{position:absolute;top:1px;left:4px;font-size:10px;color:rgba(255,255,255,.6)}
 .slot .n{position:absolute;bottom:1px;right:4px;font-size:11px;font-weight:700}
 .slot .ic{width:60%;height:60%;display:grid;place-items:center}
-.slot .ic svg,.slot .ic img{width:100%;height:100%;image-rendering:pixelated}
+.slot .ic svg,.slot .ic canvas{width:100%;height:100%;image-rendering:pixelated}
 .slot .ic i{width:70%;height:70%;border-radius:2px;transform:rotate(45deg)}
 #tip,#power{font-size:12px;color:#e6e4ff;text-align:center;background:var(--panel);border-radius:7px;padding:2px 9px}
 #tip:empty,#power:empty{display:none}
@@ -174,7 +176,7 @@ body.underwater #underwater{opacity:1}
 body[data-scene=lobby] #touchpad .m{visibility:hidden}
 #stick{position:fixed;width:120px;height:120px;border-radius:50%;border:2px solid rgba(255,255,255,.3);background:rgba(20,16,50,.35);z-index:6;pointer-events:none}
 #knob{position:absolute;left:35px;top:35px;width:50px;height:50px;border-radius:50%;background:rgba(79,240,220,.7)}
-@media(max-width:600px){.tiles{grid-template-columns:repeat(4,1fr);gap:5px}.tiles div{padding:7px 2px;font-size:10.5px}.tiles b{font-size:20px}.ph h2{font-size:22px}body.over #beacons{display:none}#prompt{width:max-content;max-width:94vw;white-space:normal;text-align:center}body.over #banner{padding:14px 12px}#results th,#results td{padding:4px 5px}#beacons{width:140px;top:46px}.bcn{padding:3px 7px;font-size:12px}.bar{margin:3px 0 1px}
+@media(max-width:600px){#practiceBtn{font-size:14px;padding:0 12px}body[data-scene=match] #practiceBtn{left:130px;transform:none}.tiles{grid-template-columns:repeat(4,1fr);gap:5px}.tiles div{padding:7px 2px;font-size:10.5px}.tiles b{font-size:20px}.ph h2{font-size:22px}body.over #beacons{display:none}#prompt{width:max-content;max-width:94vw;white-space:normal;text-align:center}body.over #banner{padding:14px 12px}#results th,#results td{padding:4px 5px}#beacons{width:140px;top:46px}.bcn{padding:3px 7px;font-size:12px}.bar{margin:3px 0 1px}
   #feed{top:56px;right:8px;width:calc(100vw - 162px)}#feed div{font-size:12px}#net{display:none}
   #touchpad{bottom:196px;right:8px;grid-template-columns:repeat(3,54px);gap:6px}#touchpad button{width:54px;height:54px;font-size:11px}
   #res{font-size:11px;gap:2px 8px}}
@@ -259,6 +261,7 @@ body[data-scene=lobby] #touchpad .m{visibility:hidden}
   <button id="musicBtn" aria-label="Music on or off (M)">&#9835;</button>
   <button id="helpBtn" aria-label="How to play">?</button>
   <button id="statsBtn" aria-label="Wins and stats (G)"><svg viewBox="0 0 16 16" width="17" height="17" aria-hidden="true"><path d="M2 9h3v5H2zM6.5 3h3v11h-3zM11 6h3v8h-3z" fill="currentColor"/></svg></button>
+  <button id="practiceBtn" type="button" hidden></button>
   <div id="beacons"></div>
   <div id="feed"></div>
   <div id="cross"></div>
@@ -331,6 +334,7 @@ body[data-scene=lobby] #touchpad .m{visibility:hidden}
         <li><kbd>V</kbd>: switch between first person and third person</li>
         <li><kbd>M</kbd> or the &#9835; button: music on or off</li>
         <li><kbd>G</kbd> or the bars button in the lobby: your wins and stats</li>
+        <li><kbd>P</kbd> in the lobby: practice alone on an island (press it again to leave)</li>
         <li><kbd>H</kbd>: this help</li>
       </ul>
     </div>
@@ -357,6 +361,7 @@ body[data-scene=lobby] #touchpad .m{visibility:hidden}
 </script>
 <script src="js/config.js"></script>
 <script src="js/util.js"></script>
+<script src="js/store.js"></script>
 <script src="js/wordfilter.js"></script>
 <script src="js/blocks.js"></script>
 <script src="js/world.js"></script>
@@ -370,11 +375,13 @@ body[data-scene=lobby] #touchpad .m{visibility:hidden}
 <script src="js/input.js"></script>
 <script src="js/player.js"></script>
 <script src="js/audio.js"></script>
+<script src="js/room.js"></script>
 <script src="js/net.js"></script>
 <script src="js/host.js"></script>
 <script src="js/match.js"></script>
 <script src="js/lobby.js"></script>
 <script src="js/hud.js"></script>
+<script src="js/practice.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>

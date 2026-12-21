@@ -3,9 +3,5 @@
 .nameRow{display:flex;gap:8px}
 .nameRow input{flex:1}
 #newName{min-height:46px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:#1b1738;font-weight:500;cursor:pointer;white-space:nowrap}
-#practiceBtn{position:absolute;top:58px;left:50%;transform:translateX(-50%);min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--accent);background:var(--panel);font-weight:700;cursor:pointer;white-space:nowrap}
-body[data-scene=match] #practiceBtn{top:10px}
 @media(max-width:720px){.art{max-height:25vh}}
-@media(max-width:600px){#practiceBtn{font-size:14px;padding:0 12px}
-  body[data-scene=match] #practiceBtn{left:130px;transform:none}}
 @media(max-height:480px){body.touch #feed{top:60px}}

@@ -279,21 +279,11 @@ BB.util = {
   mmss(s) { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); },
 };
 
-// Small things the game remembers (your look, trophies, view, music on/off).
-// Normally that is the browser's own storage. If the browser does not allow
-// it, they are remembered until the page closes. The IU Arena version swaps
-// this for Arena's storage (see tools/arena/arena.js).
-BB.store = {
-  memory: new Map(),
-  get(key) {
-    try { const v = localStorage.getItem(key); if (v !== null) return v; } catch (_) {}
-    return this.memory.has(key) ? this.memory.get(key) : null;
-  },
-  set(key, value) {
-    this.memory.set(key, String(value));
-    try { localStorage.setItem(key, String(value)); } catch (_) {}
-  },
-};
+// The clock and chance, for everything that moves on the screen and for the host.
+// (The Arena demo recording swaps these three, so it looks the same every time.)
+BB.now = () => performance.now();       // milliseconds since the page opened
+BB.today = () => Date.now();            // the real date and time
+BB.random = () => Math.random();        // 0 to 1
 
 // =============================================================================
 // blocks.js — the BLOCK REGISTRY and the 16x16 pixel-art textures.
@@ -763,12 +753,12 @@ BB.store = {
     }
     return bits[name];
   };
-  // A small picture of one tile, used for hotbar icons.
-  BB.tileDataURL = function (name, size = 32) {
+  // A small picture (a canvas) of one tile, used for hotbar icons.
+  BB.tilePicture = function (name, size = 32) {
     const t = TILE[name]; const c = document.createElement('canvas'); c.width = c.height = size;
     const g = c.getContext('2d'); g.imageSmoothingEnabled = false;
     g.drawImage(color, t.col * SLOT + GUT, t.row * SLOT + GUT, S, S, 0, 0, size, size);
-    return c.toDataURL();
+    return c;
   };
 })();
 
@@ -1138,16 +1128,16 @@ BB.World = class {
     // Rebuild changed chunks (a few per frame so the game never freezes).
     update(budget = 6) {
       // Make the water flow and wave.
-      const t = performance.now() / 1000;
+      const t = BB.now() / 1000;
       BB._water.time.value = t;
       BB._water.tex.offset.set((t * 0.05) % 1, (t * 0.03) % 1);
       // Stop after a few milliseconds too, so lighting work never makes a frame stutter.
       let n = 0;
-      const start = performance.now();
+      const start = BB.now();
       for (const k of this.dirty) {
         this.dirty.delete(k);
         this.buildChunk(k);
-        if (++n >= budget || (budget !== Infinity && performance.now() - start > 6)) break;
+        if (++n >= budget || (budget !== Infinity && BB.now() - start > 6)) break;
       }
     }
 
@@ -2056,7 +2046,7 @@ BB.Sky = class {
     this.scene.add(this.flies.pts);
   }
   updateFlies(night) {
-    const F = this.flies, t = performance.now() / 1000;
+    const F = this.flies, t = BB.now() / 1000;
     F.pts.visible = night > 0.2;
     if (!F.pts.visible) return;
     const pos = F.pts.geometry.attributes.position, col = F.pts.geometry.attributes.color;
@@ -2073,7 +2063,7 @@ BB.Sky = class {
   // Time of day from 0 to 1 (0 = 6:00 sunrise, 0.25 = noon, 0.5 = 18:00, 0.75 = midnight).
   static timeOfDay() {
     const L = BB.CONFIG.DAY_LENGTH_S * 1000;
-    return ((Date.now() % L) / L + (BB.timeOffset || 0)) % 1;
+    return ((BB.today() % L) / L + (BB.timeOffset || 0)) % 1;
   }
   static clockText() {
     const tod = BB.Sky.timeOfDay(), hr = (6 + tod * 24) % 24, hh = Math.floor(hr), mm = Math.floor((hr - hh) * 60);
@@ -2265,7 +2255,7 @@ BB.Sky = class {
       this.shield = new THREE.Mesh(new THREE.SphereGeometry(2.3, 20, 14), new THREE.MeshBasicMaterial({ color: 0x8fd8ff, transparent: true, opacity: 0.18, depthWrite: false }));
       this.shield.visible = false;
       g.add(this.shield);
-      this.hp = 1; this.broken = false; this.t = Math.random() * 10;
+      this.hp = 1; this.broken = false; this.t = BB.random() * 10;
       this.orbs = [];
     }
     // One small colored light circles the Beacon for every upgrade it has.
@@ -2353,8 +2343,8 @@ BB.Sky = class {
     burst(x, y, z, id, n) {
       const colors = this.calm ? null : BB.tileColors(id);
       if (!colors) return;
-      const r = () => Math.random() - 0.5;
-      for (let i = 0; i < n; i++) this.list.push({ x: x + 0.5 + r() * 0.8, y: y + 0.5 + r() * 0.8, z: z + 0.5 + r() * 0.8, vx: r() * 4, vy: 1.5 + Math.random() * 2.5, vz: r() * 4, t: 0, end: 0.5 + Math.random() * 0.4, c: colors[Math.floor(Math.random() * colors.length)] });
+      const r = () => BB.random() - 0.5;
+      for (let i = 0; i < n; i++) this.list.push({ x: x + 0.5 + r() * 0.8, y: y + 0.5 + r() * 0.8, z: z + 0.5 + r() * 0.8, vx: r() * 4, vy: 1.5 + BB.random() * 2.5, vz: r() * 4, t: 0, end: 0.5 + BB.random() * 0.4, c: colors[Math.floor(BB.random() * colors.length)] });
       if (this.list.length > BITS) this.list.splice(0, this.list.length - BITS);
     }
     update(dt) {
@@ -2389,7 +2379,7 @@ BB.Sky = class {
     fall(gone) {
       const top = gone.filter(g => g[1] > -4), n = Math.min(PIECES, top.length);
       this.list = [];
-      for (let i = 0; i < n; i++) { const g = top[Math.floor(i * top.length / n)]; this.list.push({ x: g[0] + 0.5, y: g[1] + 0.5, z: g[2] + 0.5, v: -Math.random() * 3, t: 0 }); }
+      for (let i = 0; i < n; i++) { const g = top[Math.floor(i * top.length / n)]; this.list.push({ x: g[0] + 0.5, y: g[1] + 0.5, z: g[2] + 0.5, v: -BB.random() * 3, t: 0 }); }
     }
     update(dt, edge) {
       this.wall.visible = edge < Infinity && edge >= 0;
@@ -2535,7 +2525,7 @@ BB.Input = class {
       if (this.locked) this.lockFailed = false;
     });
     const failed = () => {
-      if (!this.lockFailed && !this.lockHintShown && BB.hud) {
+      if (!this.touch && !this.lockFailed && !this.lockHintShown && BB.hud) {
         this.lockHintShown = true;
         BB.hud.toast('Move the mouse to look around. The left and right arrow keys turn you too.');
       }
@@ -2733,7 +2723,7 @@ BB.LocalPlayer = class {
 
   // held = the item in your hand ('cu', 'ag', 'cr' ... decide your powers), has(res) = do you own that ore.
   update(dt, input, held, has) {
-    const C = BB.CONFIG, now = performance.now(), W = this.world, b = this.box, A = BB.audio;
+    const C = BB.CONFIG, now = BB.now(), W = this.world, b = this.box, A = BB.audio;
     // ---- camera turning ----
     if (input.took('key:v') || input.took('view')) {
       this.firstPerson = !this.firstPerson;
@@ -3425,16 +3415,12 @@ BB.music = {
 };
 
 // =============================================================================
-// net.js — how players' games talk to each other.
+// room.js — the ROOM: how players' games talk to each other.
 //
-// Two ways to connect, with the SAME set of commands, so the rest of the game
-// does not care which one is used:
-//
-//  1. ONLINE: when the game is opened as a published Claude artifact, the
-//     platform's "room" connects everyone who has the page open right now.
-//  2. LOCAL TEST: when you open index.html from your computer, every browser
-//     tab/window of the game on this computer joins the same local room
-//     (using the browser's BroadcastChannel). Open 2 windows = 2 players.
+// A room knows who is here, shares everybody's state and passes messages on.
+// It does not know HOW the messages travel: that is the "wire". The normal
+// version connects windows on this computer (net.js), the IU Arena version uses
+// Arena's room (tools/arena/arena.js).
 //
 // The commands (the "room" interface):
 //   emit(topic, data)        send a message to everyone (you hear your own too)
@@ -3446,36 +3432,45 @@ BB.music = {
 //   leave()                  leave a named room
 // =============================================================================
 (function () {
-  // --------------------------------------------------------------------------
-  // Local test room over BroadcastChannel (only this computer).
-  // --------------------------------------------------------------------------
   const TAB_ID = BB.util.id(16);
+  const silentWire = () => ({ send() {}, close() {} });
 
   class LocalRoom {
-    // makeWire(name) returns the "wire" that carries the messages. Normally
-    // that is a BroadcastChannel; the IU Arena version passes its own.
-    constructor(name, makeWire) {
+    // makeWire(name, receive) opens the "wire" that carries the messages between
+    // players: { send(message), close() }. It calls receive(message) for every
+    // message that arrives. Without a wire you are alone in the room.
+    constructor(name, makeWire, id) {
       this.name = name;
+      this.id = id || TAB_ID;            // who I am in this room
       this.mine = {};                    // my presence
       this.others = new Map();           // peer -> { presence, updatedAt, seen }
       this.topics = new Map();           // topic -> Set of handlers
       this.peerFns = new Set();
       this.snap = Object.freeze([]);
       this.pendingChange = { joined: [], left: [], updated: [] };
-      this.makeWire = makeWire || (n => typeof BroadcastChannel === 'function' ? new BroadcastChannel('beacon-brawl:' + n)
-        : { onmessage: null, postMessage() {}, close() {} });   // a browser without it: you can still walk around alone
-      this.ch = this.makeWire(name);
-      this.ch.onmessage = (e) => this.recv(e.data);
-      this.alive = true;
+      this.makeWire = makeWire || silentWire;
+      this.alive = false; this.paused = false;
+      this.open();
+      this.rebuild(true);
+    }
+    open() {
+      this.ch = this.makeWire(this.name, m => this.recv(m));
+      this.alive = true; this.paused = false;
       this.post({ t: 'hello' });
       this.sendPresence();
       this.hb = setInterval(() => { this.sendPresence(); this.expire(); }, 1000);
-      this.rebuild(true);
     }
-    post(m) { if (this.alive) { m.from = TAB_ID; try { this.ch.postMessage(m); } catch (_) {} } }
+    // The page is put away (for example with the browser's Back button), and shown again later.
+    pause() {
+      if (!this.alive) return;
+      this.post({ t: 'bye' });
+      this.alive = false; this.paused = true; clearInterval(this.hb); this.ch.close();
+    }
+    resume() { if (this.paused) this.open(); }
+    post(m) { if (this.alive) { m.from = this.id; try { this.ch.send(m); } catch (_) {} } }
     sendPresence() { this.post({ t: 'pres', p: this.mine }); }
     recv(m) {
-      if (!m || m.from === TAB_ID) return;
+      if (!m || m.from === this.id) return;
       if (m.t === 'hello') { this.sendPresence(); return; }
       if (m.t === 'bye') { if (this.others.delete(m.from)) { this.pendingChange.left.push(m.from); this.rebuild(); } return; }
       if (m.t === 'pres') {
@@ -3489,7 +3484,7 @@ BB.music = {
     }
     deliver(topic, data, from) {
       const fns = this.topics.get(topic); if (!fns) return;
-      const me = from === TAB_ID;
+      const me = from === this.id;
       const msg = { topic, data, peer: from, by: null, isMe: me, sameTab: me, kind: 'viewer', guest: false };
       for (const f of fns) { try { f(msg); } catch (e) { console.error(e); } }
     }
@@ -3500,10 +3495,10 @@ BB.music = {
       for (const [p, o] of this.others) if (now - o.seen > 90000) { this.others.delete(p); this.pendingChange.left.push(p); this.rebuild(); }
     }
     rebuild(first) {
-      const list = [{ peer: TAB_ID, by: null, isMe: true, sameTab: true, kind: 'viewer', guest: false, presence: Object.freeze({ ...this.mine }), updatedAt: Date.now() }];
+      const list = [{ peer: this.id, by: null, isMe: true, sameTab: true, kind: 'viewer', guest: false, presence: Object.freeze({ ...this.mine }), updatedAt: Date.now() }];
       for (const [p, o] of this.others) list.push({ peer: p, by: null, isMe: false, sameTab: false, kind: 'viewer', guest: false, presence: o.presence, updatedAt: o.updatedAt });
       this.snap = Object.freeze(list);
-      if (first) this.pendingChange.joined.push(TAB_ID);
+      if (first) this.pendingChange.joined.push(this.id);
       if (this.flushT) return;
       this.flushT = setTimeout(() => {
         this.flushT = null;
@@ -3516,7 +3511,7 @@ BB.music = {
     // ---- the room interface ----
     emit(topic, data) {
       this.post({ t: 'ev', topic, data });
-      setTimeout(() => this.deliver(topic, data, TAB_ID), 0);   // you hear your own messages too
+      setTimeout(() => this.deliver(topic, data, this.id), 0);   // you hear your own messages too
       return Promise.resolve();
     }
     on(topic, fn) {
@@ -3536,20 +3531,17 @@ BB.music = {
     onConnection(fn) { setTimeout(() => fn(true), 0); return () => {}; }
     join(name) { return Promise.resolve(new LocalRoom(name, this.makeWire)); }
     leave() {
-      if (!this.alive) return Promise.resolve();
-      this.post({ t: 'bye' });
-      this.alive = false; clearInterval(this.hb); this.ch.close(); this.topics.clear(); this.peerFns.clear();
+      this.pause(); this.paused = false;
+      this.topics.clear(); this.peerFns.clear();
+      BB.net._locals = BB.net._locals.filter(r => r !== this);
       return Promise.resolve();
     }
   }
-  addEventListener('pagehide', () => { for (const r of BB.net._locals) r.leave(); });
-  // Coming back with the browser's Back button can show the old page again,
-  // which has already left its rooms. Start fresh.
-  addEventListener('pageshow', e => { if (e.persisted && BB.game) location.reload(); });
 
   BB.net = {
     mode: 'offline',      // 'online' | 'local' | 'offline'
     offlineText: 'Matches can\'t start here: this browser can\'t connect to other players.',   // shown on the pads while offline
+    titleText: () => '',  // the note on the title screen
     room: null,           // the lobby room (everyone)
     canHost: false,       // may this player run a match (send messages)?
     myPeer: TAB_ID,
@@ -3557,40 +3549,25 @@ BB.music = {
     droppedAt: 0,         // when my connection was last lost (0 = never)
     _locals: [],
 
-    // Connect to the lobby room. Online if the platform offers it, else local.
-    async connect() {
-      let room = null;
-      if (window.claude && typeof window.claude.use === 'function') {
-        try {
-          room = await Promise.race([window.claude.use('room'), new Promise(r => setTimeout(() => r(null), 10000))]);
-        } catch (_) { room = null; }
-      }
-      if (room) {
-        this.mode = 'online'; this.room = room;
-        // Find out which peer id is "me" once the room reports in.
-        await new Promise(res => {
-          const stop = room.onPeers(ch => { const me = ch.peers.find(p => p.sameTab); if (me) { this.myPeer = me.peer; stop(); res(); } });
-          setTimeout(res, 4000);
-        });
-        // Remember when the connection drops (see Match.onPeers).
-        let wasUp = false;
-        if (room.onConnection) room.onConnection(up => { if (wasUp && !up) this.droppedAt = performance.now(); wasUp = up; });
-        // Can I send messages? (Hosting a match needs it.)
-        try { await room.emit('ping', {}); this.canHost = true; } catch (e) { this.canHost = false; }
-      } else if (typeof BroadcastChannel === 'function') {
-        this.mode = 'local'; this.room = new LocalRoom('lobby'); this._locals.push(this.room); this.canHost = true;
-      } else {
-        this.mode = 'offline'; this.room = new LocalRoom('lobby'); this.canHost = true;
-      }
-      return this.room;
-    },
+    // Connect to the lobby room. net.js or the Arena version replaces this.
+    async connect() { this.room = new LocalRoom('lobby'); this.canHost = true; return this.room; },
 
     async joinMatchRoom(name) {
+      if (name.startsWith('m-solo')) return new LocalRoom(name, silentWire, this.myPeer);   // practice: nobody else is there
       const r = await this.room.join(name);
       if (r instanceof LocalRoom) this._locals.push(r);
       return r;
     },
   };
+
+  // The browser's Back and Forward buttons can put the page away and show it again later.
+  // Say goodbye when that happens, and come back in without loading the page again.
+  addEventListener('pagehide', () => { for (const r of BB.net._locals) r.pause(); });
+  addEventListener('pageshow', e => {
+    if (!e.persisted) return;
+    for (const r of BB.net._locals) r.resume();
+    if (BB.game) BB.game.cameBack();
+  });
 })();
 
 // =============================================================================
@@ -3660,7 +3637,7 @@ BB.music = {
       this.replayed = {};
       this.started = false; this.over = false;
       this.startedAt = 0; this.faded = 0; this.edge = Infinity; this.decideAt = 0; this.finalists = [];   // endgame
-      this.startAt = Date.now() + (info.practice ? 0 : C.COUNTDOWN_S * 1000);   // practice starts right away
+      this.startAt = BB.today() + (info.practice ? 0 : C.COUNTDOWN_S * 1000);   // practice starts right away
       this.gen = from ? (from.hostGen || 0) + 1 : 0;   // how many times this match has changed host
 
       if (from) this.takeOver(from, fresh);
@@ -3671,7 +3648,7 @@ BB.music = {
 
     // Continue a match whose host left, from what this player's screen knows.
     takeOver(mc, fresh) {
-      const now = Date.now();
+      const now = BB.today();
       // Some players may already have heard a little more from the old host than
       // I did. Number my events well past that, so nobody skips them as "old".
       const heard = this.room.peers().map(q => q.presence && q.presence.ack).filter(n => Number.isInteger(n) && n < mc.nextSeq + 5000);
@@ -3730,11 +3707,11 @@ BB.music = {
       }
       send();
       this.out = [];
-      this.lastFlush = Date.now();
+      this.lastFlush = BB.today();
     }
     // Send old events again to a player who missed some.
     replay(peer, need) {
-      const now = Date.now(), r = this.replayed[peer];
+      const now = BB.today(), r = this.replayed[peer];
       if (r && r.need === need && now - r.at < 1500) return;
       this.replayed[peer] = { need, at: now };
       if (need < this.logStart) { this.room.emit('ev', { s: this.logStart, e: [], j: 1 }).catch(() => {}); need = this.logStart; }
@@ -3773,7 +3750,7 @@ BB.music = {
     // Every player shares `ack` = the next event number they expect. If someone
     // is behind for a while (a message got lost, or they joined late), resend.
     checkAcks() {
-      const now = Date.now();
+      const now = BB.today();
       if (now - this.lastFlush < 800) return;
       for (const peer of this.room.peers()) {
         const ack = peer.presence && peer.presence.ack;
@@ -3790,7 +3767,7 @@ BB.music = {
       if (type === 'drink') return this.drink(p);
       if (p.drink && type !== 'buy') return;   // your hands are busy while you drink
       if (type === 'mine') return this.mine(p, n(a[0]), n(a[1]), n(a[2]));
-      if (type === 'dig') { p.dig = { x: n(a[0]), y: n(a[1]), z: n(a[2]), at: Date.now() }; return; }   // starts breaking a tough block
+      if (type === 'dig') { p.dig = { x: n(a[0]), y: n(a[1]), z: n(a[2]), at: BB.today() }; return; }   // starts breaking a tough block
       if (type === 'place') return this.place(p, n(a[0]), n(a[1]), n(a[2]), n(a[3]));
       if (type === 'hitp') return this.hitPlayer(p, n(a[0]));
       if (type === 'throw') return this.throwGust(p, Number(a[0]) || 0, Number(a[1]) || 0, Number(a[2]) || 0);
@@ -3812,7 +3789,7 @@ BB.music = {
 
     // ---- actions ---------------------------------------------------------------
     mine(p, x, y, z) {
-      const now = Date.now();
+      const now = BB.today();
       if (now < p.nextMine) return;
       p.nextMine = now + 60;
       if (!this.near(p, x + 0.5, y + 0.5, z + 0.5, C.MINE_REACH + 1.2)) return;   // a little extra: positions arrive a moment late
@@ -3846,7 +3823,7 @@ BB.music = {
       // The growth light of a Beacon makes its island grow back faster.
       const isl = this.map.islands.find(i => Math.hypot(x - i.cx, z - i.cz) <= i.R + 3);
       const faster = (isl && this.has(isl.slot, 'grow') ? C.UPGRADES.grow.speed : 1) * (kind === 'wood' ? 1 : this.oreSp);
-      this.respawns.set(BB.util.key(x, y, z), { x, y, z, id, at: Date.now() + s * 1000 / faster });
+      this.respawns.set(BB.util.key(x, y, z), { x, y, z, id, at: BB.today() + s * 1000 / faster });
     }
 
     // Does this Beacon have an upgrade that works right now?
@@ -3880,7 +3857,7 @@ BB.music = {
     }
 
     hitPlayer(p, slot) {
-      const t = this.players[slot], now = Date.now();
+      const t = this.players[slot], now = BB.today();
       if (!t || t.team === p.team || !t.alive || !t.pos || !p.pos) return;   // never yourself or your partner
       if (now < p.nextHit) return;
       p.nextHit = now + C.HIT_COOLDOWN_S * 1000 - 60;
@@ -3896,7 +3873,7 @@ BB.music = {
     // Player p hurts player t (armor blocks a part) and pushes them away.
     hurt(t, p, damage, kx, ky, kz) {
       const dmg = Math.max(0.5, Math.round(damage * (1 - C.ARMOR[t.armor].protect) * 2) / 2);
-      t.hp = Math.max(0, t.hp - dmg); t.lastHitBy = p.slot; t.lastHitAt = t.lastDamageAt = Date.now();
+      t.hp = Math.max(0, t.hp - dmg); t.lastHitBy = p.slot; t.lastHitAt = t.lastDamageAt = BB.today();
       this.push(['hit', t.slot, +kx.toFixed(2), +ky.toFixed(2), +kz.toFixed(2), p.slot]);
       this.push(['hp', t.slot, t.hp]);
       this.stopDrink(t);
@@ -3905,7 +3882,7 @@ BB.music = {
 
     // Gust orb: throw it in the direction (dx, dy, dz).
     throwGust(p, dx, dy, dz) {
-      const now = Date.now(), G = C.GUST, l = Math.hypot(dx, dy, dz);
+      const now = BB.today(), G = C.GUST, l = Math.hypot(dx, dy, dz);
       if (!(p.inv.gust > 0) || !p.pos || now < p.nextThrow || !(l > 0.01) || !Number.isFinite(l)) return;
       p.nextThrow = now + G.COOLDOWN_S * 1000 - 60;
       p.inv.gust--; this.pushInv(p);
@@ -3951,12 +3928,12 @@ BB.music = {
     // Ember tea: takes a moment to drink (tick() finishes it).
     drink(p) {
       if (p.drink || !(p.inv.tea > 0) || p.hp >= C.MAX_HP) return;
-      p.drink = Date.now(); this.push(['drink', p.slot, 1]);
+      p.drink = BB.today(); this.push(['drink', p.slot, 1]);
     }
     stopDrink(p) { if (p.drink) { p.drink = 0; this.push(['drink', p.slot, 0]); } }
 
     hitBeacon(p, slot) {
-      const b = this.beacons[slot], now = Date.now();
+      const b = this.beacons[slot], now = BB.today();
       if (slot === p.team || !b || b.broken) return;
       if (now < p.nextHit) return;
       p.nextHit = now + 330;
@@ -3986,7 +3963,7 @@ BB.music = {
       if (g.tea) p.inv.tea += g.tea;
       if (g.gust) p.inv.gust += g.gust;
       if (g.armor) p.armor = g.armor;
-      if (g.shield) { b.shield = C.BEACON_SHIELD_HP; b.shieldUntil = Date.now() + C.BEACON_SHIELD_S * 1000; this.push(['bcn', p.team, b.hp, b.shield, 0, -1]); }
+      if (g.shield) { b.shield = C.BEACON_SHIELD_HP; b.shieldUntil = BB.today() + C.BEACON_SHIELD_S * 1000; this.push(['bcn', p.team, b.hp, b.shield, 0, -1]); }
       if (g.up) { b.up[g.up] = true; this.push(['up', p.team, g.up]); }
       if (g.repair) { b.hp = Math.min(C.BEACON_HP, b.hp + g.repair); this.push(['bcn', p.team, b.hp, b.shield, 0, -1]); }
       this.pushInv(p);
@@ -4009,12 +3986,12 @@ BB.music = {
       if (!cells.length) return;
       p.inv[res]--;
       this.pushInv(p);
-      this.bridges.push({ cells, at: Date.now() + C.LIGHT_BRIDGE_LIFE_S * 1000 });
+      this.bridges.push({ cells, at: BB.today() + C.LIGHT_BRIDGE_LIFE_S * 1000 });
     }
 
     onVoid(p) {
       if (!p.alive) return;
-      const by = Date.now() - p.lastHitAt < 8000 ? p.lastHitBy : -1;
+      const by = BB.today() - p.lastHitAt < 8000 ? p.lastHitBy : -1;
       this.ko(p, by, 'void');
     }
 
@@ -4030,7 +4007,7 @@ BB.music = {
       this.stopDrink(p);
       p.alive = false; p.hp = 0;
       const out = this.beacons[p.team].broken;
-      if (out) p.out = true; else p.respawnAt = Date.now() + C.RESPAWN_DELAY_S * 1000;
+      if (out) p.out = true; else p.respawnAt = BB.today() + C.RESPAWN_DELAY_S * 1000;
       if (!C.KEEP_ITEMS) { const keep = { sword: p.inv.sword, pickaxe: p.inv.pickaxe, push: p.inv.push }; p.inv = Object.assign(emptyInv(), keep); this.pushInv(p); }
       // A small reward for whoever did it.
       const k = by >= 0 && by !== p.slot ? this.players[by] : null, paid = !!k && !k.out;
@@ -4100,7 +4077,7 @@ BB.music = {
 
     // ---- timers ----------------------------------------------------------------
     tick() {
-      const now = Date.now();
+      const now = BB.today();
       // Also read requests here, in case the host's window is in the background.
       this.onPeers(this.room.peers());
       this.checkAcks();
@@ -4186,7 +4163,7 @@ BB.music = {
   // tiny 16x16 picture for each step, then shown on a box just over the block.
   // ---------------------------------------------------------------------------
   const CRACK_STEPS = 8;
-  function makeCrackTextures() {
+  BB.makeCrackTextures = function () {
     const rnd = BB.util.rng(7331), N = 16;
     // Several cracks start near the middle and wander outward a pixel at a time.
     const walks = [];
@@ -4229,7 +4206,7 @@ BB.music = {
       textures.push(t);
     }
     return textures;
-  }
+  };
 
   BB.Match = class {
     // info = { id, mode, seed, players: [{ peer, name, color, body, slot }], host }
@@ -4274,7 +4251,7 @@ BB.music = {
       this.outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.01, 1.01, 1.01)), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8 }));
       this.outline.visible = false; this.scene.add(this.outline);
       // Cracks on the block you are breaking (see makeCrackTextures above).
-      this.crackTex = makeCrackTextures();
+      this.crackTex = BB.makeCrackTextures();
       this.cracks = new THREE.Mesh(new THREE.BoxGeometry(1.006, 1.006, 1.006), new THREE.MeshBasicMaterial({
         map: this.crackTex[0], transparent: true, depthWrite: false, fog: false,
         polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
@@ -5291,7 +5268,7 @@ BB.music = {
         if (h === 'sword' || h === 'pickaxe' || h === 'push') { ic.innerHTML = inv[h] ? ICON[h] : ICON.hand; n.textContent = inv[h] ? '' : 'shop'; }
         else if (h === 'block') {
           const s = BB.PLACE_SHAPES[m.shapeIdx];
-          ic.innerHTML = `<img alt="" src="${BB.tileDataURL(BB.faceTile(s.block, 'side'))}">`;
+          ic.replaceChildren(BB.tilePicture(BB.faceTile(s.block, 'side')));
           n.textContent = inv.blocks[s.id] || 0;
         } else { ic.innerHTML = `<i style="background:${ORE_CSS[h]}"></i>`; n.textContent = inv[h] || 0; }
       });
@@ -5414,6 +5391,38 @@ BB.music = {
 })();
 
 // =============================================================================
+// practice.js — PRACTICE ALONE: the same match code with only you in it, for
+// while you wait. No opponents and no winner, and it does not count in your
+// stats. The other islands and their Beacons are there to explore.
+// =============================================================================
+(function () {
+  const $ = id => document.getElementById(id);
+  let switching = 0;
+
+  // Start practice, or go back to the lobby.
+  BB.practice = function () {
+    const g = BB.game;
+    if (!g || g.lobby.pending || performance.now() < switching) return;
+    if (g.match && !g.match.info.practice) return;
+    switching = performance.now() + 1500;
+    if (g.match) { g.match.over = true; g.backToLobby({}); return; }
+    if (g.lobby.queued) g.lobby.leaveQueue();
+    const me = g.profile, peer = BB.net.myPeer;
+    g.prepareMatch({ id: 'solo' + BB.util.id(8), practice: true, seed: Math.floor(Math.random() * 2147483647), host: peer,
+      players: [{ peer, slot: 0, name: me.name, color: me.color, body: me.body }] }, true);
+    g.enterMatch();
+  };
+  $('practiceBtn').onclick = () => { $('practiceBtn').blur(); BB.practice(); };
+  addEventListener('keydown', e => { if (BB.util.keyName(e) === 'p' && !e.repeat && !e.metaKey && !e.ctrlKey && document.activeElement.tagName !== 'INPUT') BB.practice(); });
+  setInterval(() => {
+    const g = BB.game, m = g && g.match, b = $('practiceBtn');
+    b.hidden = !g || (m ? !m.info.practice : !!g.lobby.pending);
+    const text = (m ? 'Leave practice' : 'Practice alone') + (document.body.classList.contains('touch') ? '' : ' (P)');
+    if (b.textContent !== text) b.textContent = text;
+  }, 200);
+})();
+
+// =============================================================================
 // arena.js — the parts that only the IU ARENA version of the game has.
 //
 // The build (tools/arena/build.py) adds this file after the normal game files.
@@ -5439,7 +5448,8 @@ BB.music = {
   const SAVE_KEY = 'progress.v1';
   const progress = { v: 1, visits: 0, trophies: 0, name: '', body: 'blocky', color: '#3a7bd5', view: 'third', music: 'on', stats: BB.stats.clean() };
   let canSave = true, savedRev = null, saveWaiters = [];
-  const plain = BB.store;      // the normal browser storage, used when Arena is not there
+  const memory = new Map();    // outside Arena (preview, GitHub Pages): remembered until the page closes
+  let shown = false;
 
   // Take over only values of the right type and size.
   function readSave(d) {
@@ -5458,7 +5468,7 @@ BB.music = {
   function save() {
     if (!canSave) return Promise.resolve(false);
     const text = JSON.stringify(progress);
-    if (!iu) { plain.set(SAVE_KEY, text); return Promise.resolve(true); }
+    if (!iu) { memory.set(SAVE_KEY, text); return Promise.resolve(true); }
     return new Promise(resolve => {
       const done = ok => { saveWaiters = saveWaiters.filter(w => w !== done); clearTimeout(t); resolve(ok); };
       const t = setTimeout(() => done(false), 4000);
@@ -5470,6 +5480,7 @@ BB.music = {
 
   // The game's own storage names, pointed at the checkpoint above.
   BB.store = {
+    firstTime() { const first = !shown; shown = true; return first; },   // shows the help once
     get(key) {
       if (key === 'bb-trophies') return String(progress.trophies);
       if (key === 'bb-view') return progress.view;
@@ -5488,26 +5499,20 @@ BB.music = {
         const p = JSON.parse(value);
         Object.assign(progress, { name: p.name, body: p.body, color: p.color, visits: progress.visits + 1 });
       } else return;
-      if (!iu && key !== 'bb-profile') plain.set(key, value);   // shared with the normal version on this site
       save().then(ok => { if (!ok && iu && BB.game) BB.hud.toast('Progress is not saved yet. It is tried again at your next trophy or setting.'); });
     },
   };
 
-  // The stats of the normal version on this site, if there are any.
-  function plainStats() { try { return JSON.parse(plain.get('bb-stats')); } catch (_) { return null; } }
-
   async function load() {
     let text = null;
-    try { text = iu ? await Promise.race([iu.storage.getItem(SAVE_KEY), wait(4000).then(() => { throw Error('slow'); })]) : plain.get(SAVE_KEY); }
+    try { text = iu ? await Promise.race([iu.storage.getItem(SAVE_KEY), wait(4000).then(() => { throw Error('slow'); })]) : memory.get(SAVE_KEY); }
     catch (_) { if (iu) canSave = false; }          // could not read: never overwrite what may be there
-    if (typeof text !== 'string') { if (iu) return; text = '{"v":1}'; }
+    if (typeof text !== 'string') return;           // nothing saved yet
     let d = null;
     try { d = JSON.parse(text); } catch (_) {}
     if (!d || typeof d !== 'object') return;        // damaged: start fresh
     if (d.v !== 1) { canSave = !(d.v > 1); return; }   // made by a newer game: leave it alone
     readSave(d);
-    if (!iu) readSave({ ...progress, trophies: Math.max(progress.trophies, parseInt(plain.get('bb-trophies'), 10) || 0),
-      view: plain.get('bb-view') || progress.view, music: plain.get('bb-music') || progress.music, stats: plainStats() || progress.stats });
   }
 
   // ---------------------------------------------------------------------------
@@ -5538,7 +5543,7 @@ BB.music = {
   // ---------------------------------------------------------------------------
   // 3. ONLINE through Arena's room.
   //
-  // The game's LocalRoom (net.js) already does the hard part: who is here,
+  // The game's LocalRoom (room.js) already does the hard part: who is here,
   // messages by topic, one room per match. It only needs a "wire". This one
   // packs everything into at most 15 messages a second, each under 4 KB.
   //
@@ -5557,10 +5562,10 @@ BB.music = {
     events: [],             // messages waiting to be sent, in order
     peers: new Map(),       // Arena player id -> { b, seen, top, look }
 
-    wire(name) {
+    wire(name, receive) {
       const w = {
-        onmessage: null,
-        postMessage: m => {
+        receive,
+        send: m => {
           if (m.t === 'pres') hub.looks.set(name, m.p);                            // only the newest counts
           else if (m.t === 'bye') { hub.looks.delete(name); hub.lastLook.delete(name); hub.events.push([name, { t: 'bye' }]); }
           else if (m.t === 'hello') hub.events.push([name, { t: 'hello' }]);
@@ -5616,13 +5621,13 @@ BB.music = {
       for (const item of d.m) {
         if (!Array.isArray(item) || !isRoom(item[0]) || !item[1]) continue;
         const [room, m] = item, w = this.wires.get(room);
-        if (!w || !w.onmessage) continue;
-        if (m.t === 'pres' && newest && m.p && typeof m.p === 'object' && !Array.isArray(m.p)) w.onmessage({ data: { t: 'pres', p: m.p, from: d.b } });
-        else if (m.t === 'hello' || m.t === 'bye') w.onmessage({ data: { t: m.t, from: d.b } });
-        else if (m.t === 'ev' && (m.topic === 'mm' || m.topic === 'ev')) w.onmessage({ data: { t: 'ev', topic: m.topic, data: m.data, from: d.b } });
+        if (!w) continue;
+        if (m.t === 'pres' && newest && m.p && typeof m.p === 'object' && !Array.isArray(m.p)) w.receive({ t: 'pres', p: m.p, from: d.b });
+        else if (m.t === 'hello' || m.t === 'bye') w.receive({ t: m.t, from: d.b });
+        else if (m.t === 'ev' && (m.topic === 'mm' || m.topic === 'ev')) w.receive({ t: 'ev', topic: m.topic, data: m.data, from: d.b });
       }
     },
-    gone(b) { for (const w of [...this.wires.values()]) if (w.onmessage) w.onmessage({ data: { t: 'bye', from: b } }); },
+    gone(b) { for (const w of [...this.wires.values()]) w.receive({ t: 'bye', from: b }); },
     resend() { this.lastLook.clear(); },
 
     // Arena tells us who is in the room (also right after a reconnect).
@@ -5662,24 +5667,17 @@ BB.music = {
     setInterval(() => hub.flush(), SEND_EVERY_MS);
     return true;
   }
-  // Opened outside IU Arena, for example as the arena/ page on GitHub Pages.
-  if (!iu) BB.net.offlineText = /\/arena\/(index\.html)?$/.test(location.pathname)
-    ? 'Matches can\'t start on this page. To play Duels, Normal or Doubles, use the link without "arena/" at the end.'
-    : 'Matches can\'t start on this page, only on IU Arena. You can practice alone here.';
-  const quietWire = () => ({ onmessage: null, postMessage() {}, close() {} });   // practice: nobody else listens
-  const net = BB.net, LocalRoom = net.LocalRoom, joinNormal = net.joinMatchRoom;
+  // Opened outside IU Arena, for example as a preview or on GitHub Pages.
+  if (!iu) BB.net.offlineText = 'Matches can\'t start on this page, only on IU Arena. You can practice alone here.';
+  const net = BB.net;
   net.connect = async function () {
     if (this.room) return this.room;
     this.canHost = true;
     this.mode = iu ? 'online' : 'offline';
-    this.room = new LocalRoom('lobby', iu ? n => hub.wire(n) : quietWire);
+    this.room = new this.LocalRoom('lobby', iu ? (n, receive) => hub.wire(n, receive) : null);
     this._locals.push(this.room);
     enterRoom(r => hub.room(r), m => hub.receive(m), () => hub.offline());
     return this.room;
-  };
-  net.joinMatchRoom = function (name) {
-    if (name.startsWith('m-solo')) return Promise.resolve(new LocalRoom(name, quietWire));
-    return joinNormal.call(this, name);
   };
   const countText = BB.hud.lobbyCount;
   BB.hud.lobbyCount = function (n) {
@@ -5689,37 +5687,7 @@ BB.music = {
   };
 
   // ---------------------------------------------------------------------------
-  // 4. PRACTICE: the same match code with only you in it. No opponents, no
-  //    winner; the other islands and their Beacons are there to explore.
-  // ---------------------------------------------------------------------------
-  const pb = document.createElement('button');
-  pb.id = 'practiceBtn'; pb.type = 'button';
-  $('hud').append(pb);
-  let switching = 0;
-  function practice() {
-    const g = BB.game;
-    if (!g || g.lobby.pending || performance.now() < switching) return;
-    if (g.match && !g.match.info.practice) return;
-    switching = performance.now() + 1500;
-    if (g.match) { g.match.over = true; g.backToLobby({}); return; }
-    if (g.lobby.queued) g.lobby.leaveQueue();
-    const me = g.profile;
-    g.prepareMatch({ id: 'solo' + BB.util.id(8), practice: true, seed: Math.floor(Math.random() * 2147483647), host: net.myPeer,
-      players: [{ peer: net.myPeer, slot: 0, name: me.name, color: me.color, body: me.body }] }, true);
-    g.enterMatch();
-  }
-  pb.onclick = () => { pb.blur(); practice(); };
-  addEventListener('keydown', e => { if (BB.util.keyName(e) === 'p' && !e.repeat && !e.metaKey && !e.ctrlKey) practice(); });
-  setInterval(() => {
-    const g = BB.game, m = g && g.match;
-    pb.hidden = !g || (m ? !m.info.practice : !!g.lobby.pending);
-    const key = document.body.classList.contains('touch') ? '' : ' (P)';
-    const text = (m ? 'Leave practice' : 'Practice alone') + key;
-    if (pb.textContent !== text) pb.textContent = text;
-  }, 200);
-
-  // ---------------------------------------------------------------------------
-  // 5. TESTS. Arena calls these. They report what the game really shows.
+  // 4. TESTS. Arena calls these. They report what the game really shows.
   // ---------------------------------------------------------------------------
   // Count what OTHER players did in the queue, after the game handled it.
   let handled = 0;
@@ -5774,6 +5742,295 @@ BB.music = {
 
   BB.store.ready = load();
   BB.arena = { titleScreen, hub };   // main.js shows the title, then this adds the Arena parts
+})();
+
+// =============================================================================
+// demo.js — the RECORDING MODE for the IU Arena video (see IU-VIDEO.md).
+//
+// It does nothing in a normal game. Only when globalThis.IUArenaRecording is
+// true before the page starts, it offers globalThis.IUArenaDemo, and a recorder
+// can ask for every picture of the film, one by one.
+//
+// The film is played by the real game: the real map, the real host that judges
+// every hit, purchase and Beacon, and the real player movement. Only the four
+// players are moved by the script below instead of by people. The clock and
+// chance come from the script too, so every recording looks exactly the same.
+// Nothing is saved or sent, and nobody else is online.
+// =============================================================================
+(function () {
+  if (globalThis.IUArenaRecording !== true) return;
+  const C = BB.CONFIG, B = BB.B;
+  const FPS = 30, BPM = 120, W = 1280, H = 720, DT = 1 / FPS;
+  const NAMES = [['Sunny_Fox', '#f0b030'], ['Lucky_Otter', '#3a7bd5'], ['Brave_Owl', '#e0504a'], ['Misty_Lynx', '#9a5ad8']];
+
+  // ---- our own clock and chance, only while a picture is made -------------------
+  let ms = 0, chance = null, hour = 10;
+  const START = 1700000000000 - 1700000000000 % (C.DAY_LENGTH_S * 1000);   // the start of a game day (6:00)
+  function own(fn) {
+    const A = BB.audio, old = [BB.now, BB.today, BB.random, A.play, A.at];
+    BB.now = () => ms; BB.today = () => START + (hour - 6) / 24 * C.DAY_LENGTH_S * 1000 + ms; BB.random = () => chance(); A.play = A.at = () => {};
+    try { return fn(); } finally { [BB.now, BB.today, BB.random, A.play, A.at] = old; }
+  }
+
+  // ---- one player of the film -----------------------------------------------------
+  class Actor {
+    constructor(stage, slot) {
+      this.stage = stage; this.slot = slot; this.team = BB.teamOf('doubles', slot); this.peer = 'demo' + slot;
+      const T = BB.TEAMS[this.team];
+      this.av = BB.makeAvatar({ body: 'blocky', color: NAMES[slot][1], team: T.color, teamCss: T.css, name: NAMES[slot][0] });
+      stage.scene.add(this.av);
+      this.P = new BB.LocalPlayer(stage.world, stage.camera); this.P.firstPerson = false;
+      this.held = 'hand'; this.alive = false; this.armor = 0; this.rq = []; this.nr = 0; this.goal = null; this.job = null; this.swing = false; this.nextSwing = 0;
+      // The "keys" this player holds.
+      this.keys = { f: 0, s: 0, jump: false, run: false, enabled: true, lookDX: 0, lookDY: 0, wheel: 0, took: () => false, move() { return { f: this.f, s: this.s }; }, jumpHeld() { return this.jump; }, sprintHeld() { return this.run; }, crouchHeld: () => false };
+    }
+    get host() { return this.stage.host.players[this.slot]; }
+    at(x, z, lookX, lookZ, y = 1) { this.P.teleport(x, y, z, Math.atan2(lookX - x, lookZ - z)); this.P.onGround = true; this.alive = true; this.goal = this.job = null; this.keys.run = this.keys.jump = false; return this; }
+    look(x, z) { const b = this.P.box; this.P.yaw = Math.atan2(x - b.x, z - b.z); this.P.camYaw = this.P.yaw + Math.PI; }
+    go(x, z, run) { this.goal = [x, z]; this.keys.run = !!run; }
+    ask(type, ...args) { this.rq.push([++this.nr, type, ...args]); if (this.rq.length > 16) this.rq.shift(); }
+    // Throw a Gust orb at a place, a little higher the further away it is (like the game does).
+    throwAt(x, y, z) {
+      const b = this.P.box, d = [x - b.x, y - b.y - 1.5, z - b.z], l = Math.hypot(...d), t = l / C.GUST.SPEED;
+      this.look(x, z); this.ask('throw', d[0] / l, (d[1] + C.GUST.GRAVITY * t * t / 2) / l, d[2] / l); this.swing = true;
+    }
+    hit(other) { const b = other.P.box; this.look(b.x, b.z); this.swing = true; this.ask('hitp', other.slot); }
+    // Work on a block until it breaks: the same time and rules as in a match.
+    work(cell) { this.job = cell && { cell, done: 0 }; }
+
+    step() {
+      const P = this.P, k = this.keys, b = P.box;
+      k.f = 0;
+      if (this.goal && !P.frozen) {
+        const dx = this.goal[0] - b.x, dz = this.goal[1] - b.z;
+        if (Math.hypot(dx, dz) < 0.3) { this.goal = null; k.run = false; } else { P.camYaw = Math.atan2(-dx, -dz); k.f = 1; }
+      }
+      for (let i = 0; i < 2; i++) P.update(DT / 2, k, this.held, () => true);
+      if (this.alive && b.y < C.VOID_Y && !this.fell) { this.fell = true; this.ask('void'); }
+      this.dig();
+    }
+    dig() {
+      const S = this.stage, j = this.job; if (!j) return;
+      const [x, y, z] = j.cell, id = S.world.get(x, y, z), def = BB.BLOCKS[id];
+      this.look(x + 0.5, z + 0.5);
+      if (id === B.CORE) { if (ms >= this.nextSwing) { this.nextSwing = ms + 350; this.swing = true; this.ask('mine', x, y, z); } return; }
+      if (!id) { this.job = null; S.cracks(this.slot); return; }
+      const before = j.done; j.done += DT / def.mine[this.held === 'pickaxe' ? 1 : 0];
+      this.swing = ms % 400 < 200;
+      if (Math.floor(j.done * 5) !== Math.floor(before * 5)) S.bits.burst(x, y, z, id, 3);
+      if (j.done >= 1 && !j.asked) { j.asked = true; this.ask('mine', x, y, z); }
+      S.cracks(this.slot, j.cell, Math.min(0.99, j.done));
+    }
+    draw() {
+      const P = this.P, b = P.box;
+      this.av.visible = this.alive; this.av.position.set(b.x, b.y, b.z); this.av.rotation.y = P.yaw;
+      BB.animateAvatar(this.av, DT, { moving: P.moving && P.onGround, swinging: this.swing, held: this.held, armor: this.armor, sprinting: P.sprinting });
+      this.swing = false;
+    }
+    presence() { const b = this.P.box; return { p: [b.x, b.y, b.z, this.P.yaw], h: this.held, a: 0, rq: this.rq, ack: 1e9, ch: 1 }; }
+  }
+
+  // ---- one scene: a whole 2v2 match, put in the middle of the action ----------------
+  class Stage {
+    constructor(nr) {
+      ms = 0; chance = BB.util.rng(900 + nr); hour = SCENES[nr].hour || 10; this.nr = nr;
+      this.scene = new THREE.Scene(); this.camera = new THREE.PerspectiveCamera(50, W / H, 0.1, 2200);
+      this.sky = new BB.Sky(this.scene, { extent: 46, fogNear: 160, fogFar: 420 });
+      this.world = new BB.World(); this.map = BB.buildMatchMap(this.world, 2026, 'doubles');
+      this.view = new BB.WorldView(this.world, this.scene);
+      this.beacons = this.map.islands.map(i => new BB.BeaconView(this.scene, this.sky, i.beacon, BB.TEAMS[i.slot].color));
+      const light = new THREE.PointLight(0x4ff0dc, 1.6, 30); light.position.set(0.5, 4, 0.5); this.scene.add(light);
+      this.crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.7), new THREE.MeshBasicMaterial({ color: 0x7ffff0 })); this.crystal.position.set(0.5, 4.2, 0.5); this.scene.add(this.crystal);
+      this.bits = new BB.Bits(this.scene, this.world); this.bits.calm = false;
+      this.gusts = new BB.GustView(this.scene, this.world); this.edgeView = new BB.EdgeView(this.scene); this.edge = Infinity;
+      this.crackTex = BB.makeCrackTextures(); this.crackBox = [];
+      this.focus = new THREE.Vector3();
+      this.actors = NAMES.map((_, i) => new Actor(this, i));
+      // The real host of a match, in a room without a connection. We call its tick() ourselves.
+      const room = { peers: () => this.actors.map(a => ({ peer: a.peer, presence: a.presence() })), onPeers: () => () => {}, presence: () => Promise.resolve(), emit: (topic, d) => { for (const e of d.e) this.apply(e); return Promise.resolve(); } };
+      this.host = new BB.Host(room, { id: 'demo', mode: 'doubles', seed: 2026, players: this.actors.map(a => ({ peer: a.peer, slot: a.slot, name: NAMES[a.slot][0] })) });
+      this.host.stop(); this.host.startAt = 0; this.host.tick();
+      for (const a of this.actors) { Object.assign(a.host.inv, { sword: true, pickaxe: true, push: true, gust: 4, cr: 4, cu: 0 }); a.host.armor = a.armor = 1; }
+    }
+    // A result from the host, shown the way a match shows it.
+    apply(e) {
+      const a = this.actors[e[1]];
+      switch (e[0]) {
+        case 'b': { const [, x, y, z, id] = e, before = this.world.get(x, y, z); this.world.set(x, y, z, id); if (!id && before && before !== B.LIGHT && this.live) this.bits.burst(x, y, z, before, 14); break; }
+        case 'spawn': { const i = this.map.islands[a.team], s = i.spawns[a.slot % i.spawns.length]; a.at(s[0], s[2], 0, 0); a.P.teleport(...s, i.faceYaw); a.P.frozen = false; a.fell = false; break; }
+        case 'hit': a.P.knock(e[2], e[3], e[4]); a.av.userData.hurt = 0.25; break;
+        case 'ko': a.alive = false; a.P.frozen = true; break;
+        case 'bcn': this.beacons[e[1]].set(e[2] / C.BEACON_HP, e[3], !!e[4]); break;
+        case 'throw': this.gusts.start(e[1], e.slice(3, 6), e.slice(6, 9)); break;
+        case 'burst': this.gusts.end(e[1], e[2], e[3], e[4]); break;
+        case 'edge': this.edge = e[1]; { const gone = BB.crumble(this.world, this.edge); if (this.live) this.edgeView.fall(gone); }
+          this.beacons.forEach((v, i) => { const c = this.map.islands[i].beacon; if (BB.beyondEdge(c[0], c[2], this.edge)) v.group.visible = false; }); break;
+        case 'win': this.won = e[1]; break;
+      }
+    }
+    // The growing cracks on the block a player works on.
+    cracks(slot, cell, part) {
+      let m = this.crackBox[slot];
+      if (!m) { m = this.crackBox[slot] = new THREE.Mesh(new THREE.BoxGeometry(1.006, 1.006, 1.006), new THREE.MeshBasicMaterial({ map: this.crackTex[0], transparent: true, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); this.scene.add(m); }
+      m.visible = !!cell; if (cell) { m.position.set(cell[0] + 0.5, cell[1] + 0.5, cell[2] + 0.5); m.material.map = this.crackTex[Math.floor(part * this.crackTex.length)]; }
+    }
+    // The end of a long match: all Beacons are out and only the middle is left. In "s" seconds the next ring falls.
+    late(s) {
+      this.host.startedAt = BB.today() - (C.ENDGAME.FADE_START_S + C.ENDGAME.FADE_S + 44 * C.ENDGAME.CRUMBLE_EVERY_S + s) * 1000;
+      for (const b of this.host.beacons) { b.broken = true; b.hp = 0; } this.beacons.forEach(v => v.set(0, 0, true)); this.host.faded = C.BEACON_HP;
+    }
+    // Build a block for the scene, on the host and on the screen.
+    block(x, y, z, id) { this.host.world.set(x, y, z, id); this.world.set(x, y, z, id); }
+    // The height to stand on at a place.
+    ground(x, z) { let y = 3; while (y > -20 && !this.world.solid(Math.floor(x), y, Math.floor(z))) y--; return y + 1; }
+    put(slot, x, z, lookX, lookZ) { return this.actors[slot].at(x, z, lookX, lookZ, this.ground(x, z)); }
+    away(...slots) { for (const s of slots) { this.actors[s].at(s * 3 + 200, 200, 0, 0); this.actors[s].P.frozen = true; this.actors[s].alive = false; } }
+    cam(x, y, z, lx, ly, lz, fov = 50) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); this.camera.position.set(x, y, z); this.camera.lookAt(lx, ly, lz); this.focus.set(lx, ly, lz); }
+
+    step(beat) {
+      ms += 1000 / FPS;
+      for (const a of this.actors) if (!a.P.frozen) a.step();
+      this.host.tick();
+      SCENES[this.nr].play(this, beat);
+      this.look();
+    }
+    look() {
+      for (const a of this.actors) { a.draw(); if (a.av.userData.hurt > 0) a.av.userData.hurt -= DT; }
+      for (const v of this.beacons) v.update(DT);
+      this.bits.update(DT); this.gusts.update(DT); this.edgeView.update(DT, this.edge);
+      this.crystal.rotation.y += DT * 0.8; this.crystal.position.y = 4.2 + Math.sin(ms / 600) * 0.25;
+      this.sky.update(this.camera, this.focus); this.view.update(Infinity);
+    }
+    dispose() {
+      this.host.stop(); this.view.dispose(); this.gusts.dispose(); for (const t of this.crackTex) t.dispose();
+      if (this.sky.sun.shadow.map) this.sky.sun.shadow.map.dispose();
+      this.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) for (const m of [].concat(o.material)) { if (BB._water && m === BB._water.mat) continue; if (m.map && m.map !== BB._atlas.map) m.map.dispose(); m.dispose(); } });
+    }
+  }
+
+  // Do something once, when the scene reaches a beat.
+  const once = (S, beat, at, fn) => { S.did = S.did || new Set(); if (beat >= at && !S.did.has(at)) { S.did.add(at); fn(); } };
+  // Blocks of a kind on an island that stand on the ground, with a free place in front of them.
+  function reachable(S, island, id) {
+    const out = [];
+    S.world.forEach((x, y, z, b) => {
+      if (b !== id || y < 0 || y > 1 || Math.hypot(x - island.cx, z - island.cz) > island.R) return;
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const px = x + dx * 2 + 0.5, pz = z + dz * 2 + 0.5; if (!S.world.boxBlocked(px, 1, pz, 0.35, 1.8) && S.world.solid(Math.floor(px), 0, Math.floor(pz)) && !S.world.get(x + dx, 1, z + dz) && !S.world.get(x, y + 1, z) === (y === 0)) { out.push({ cell: [x, y, z], from: [px, pz], side: [dx, dz] }); return; } }
+    });
+    return out;
+  }
+
+  // ---- the film -------------------------------------------------------------------
+  // set = where everything is at the start, play = what happens (beat = 0 to beats).
+  const SCENES = [
+    { tag: 'gust-hook', act: 0, beats: 4, action: 'A Gust orb blows a Green player off a narrow bridge into the void.', cues: [[0.5, 'boost'], [1, 'hit']],
+      set(S) {
+        for (let z = 11; z <= 25; z++) { S.block(0, 0, z, B.CUBE); if (z < 18) S.block(-6, 0, z, B.CUBE); }   // two bridges next to each other
+        S.put(0, -5.5, 15.5, 0.5, 16); S.put(2, 0.5, 18.5, 0.5, 0).go(0.5, 11); S.away(1, 3); S.actors[2].held = 'sword';
+        S.cam(-1.5, 4.6, 24.5, -1.2, 0.2, 14);
+      },
+      play(S, t) { once(S, t, 0.3, () => S.actors[0].throwAt(0.5, 2, 16.6)); } },
+    { tag: 'mine-copper', act: 0, beats: 8, action: 'Two partners on the Blue island mine copper and wood with their pickaxes.', cues: [[2, 'block'], [4, 'block'], [6, 'block']],
+      set(S) {
+        const home = S.map.islands[0], ore = reachable(S, home, B.CU)[0], near = o => Math.hypot(o.cell[0] - ore.cell[0], o.cell[2] - ore.cell[2]);
+        const log = reachable(S, home, B.LOG).filter(o => near(o) > 3).sort((a, b) => near(a) - near(b))[0];
+        S.jobs = [ore, log]; S.away(2, 3);
+        S.jobs.forEach((j, i) => { const a = S.put(i, ...j.from, j.cell[0] + 0.5, j.cell[2] + 0.5); a.held = 'pickaxe'; });
+        const mx = (ore.cell[0] + log.cell[0] + 1) / 2, mz = (ore.cell[2] + log.cell[2] + 1) / 2;
+        S.cam(mx + 6.2, 4.2, mz - 0.6, mx, 1.1, mz, 46);
+      },
+      play(S, t) {   // a new block on beats 1, 3 and 5: it breaks about a second later
+        for (const beat of [1, 3, 5]) once(S, t, beat, () => S.jobs.forEach((j, i) => {
+          const [x, y, z] = j.cell, b = S.actors[i].P.box;
+          const next = [[0, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0], [0, 2, 0]].map(d => [x + d[0], y + d[1], z + d[2]]).find(c => ['cu', 'ag', 'wood'].includes((BB.BLOCKS[S.world.get(...c)] || {}).drop) && Math.hypot(c[0] + 0.5 - b.x, c[1] - 1, c[2] + 0.5 - b.z) < C.MINE_REACH);
+          if (next) S.actors[i].work(next);
+        }));
+        for (const a of S.actors.slice(0, 2)) a.keys.jump = t > 6.4 && t < 7.4;
+      } },
+    { tag: 'light-bridge', act: 1, beats: 8, action: 'Sunny_Fox spends a crystal on a light bridge, and both partners run across the void.', cues: [[1, 'bridge'], [2, 'boost']],
+      set(S) {
+        let z = -30; while (S.world.solid(0, 0, z + 1)) z++;
+        S.edgeZ = z + 0.5; S.put(0, 0.5, S.edgeZ, 0.5, 0); S.put(1, 0.5, S.edgeZ - 1.8, 0.5, 0); S.away(2, 3); S.actors[0].held = 'cr';
+        S.cam(10, 5.4, S.edgeZ - 2, 0.5, 0.3, S.edgeZ + 6.2, 46);
+      },
+      play(S, t) { once(S, t, 1, () => { S.actors[0].swing = true; S.actors[0].ask('bridge', 0, 1); }); once(S, t, 2, () => S.actors[0].go(0.5, S.edgeZ + 13.5, true)); once(S, t, 2.4, () => S.actors[1].go(0.5, S.edgeZ + 12, true)); } },
+    { tag: 'sword-clash', act: 1, beats: 8, action: 'Sword fight on an unfinished bridge: Brave_Owl shoves Sunny_Fox off the end.', cues: [[1, 'blade'], [2, 'blade'], [3, 'blade'], [6, 'hit']],
+      set(S) {
+        let x = 4; while (S.world.solid(x + 1, 0, 0)) x++;
+        for (let i = 1; i <= 5; i++) S.block(++x, 0, 0, B.CUBE);
+        S.rim = x; S.put(0, x - 0.6, 0.5, 0, 0.5); S.put(2, x - 3.4, 0.5, 20, 0.5); S.away(1, 3); for (const i of [0, 2]) S.actors[i].held = 'sword';
+        S.cam(x + 1.2, 3.2, 8.2, x - 0.6, 0.6, 0.5);
+      },
+      play(S, t) {
+        const [a, , b] = S.actors;
+        once(S, t, 1, () => a.hit(b)); once(S, t, 1.6, () => b.go(S.rim - 2.6, 0.5)); once(S, t, 2, () => { b.hit(a); }); once(S, t, 2.6, () => a.go(S.rim - 0.4, 0.5)); once(S, t, 3, () => a.hit(b));
+        once(S, t, 3.6, () => b.go(S.rim - 2.4, 0.5)); once(S, t, 4.4, () => { b.hit(a); }); once(S, t, 5, () => { a.go(S.rim - 0.3, 0.5); b.go(S.rim - 1.9, 0.5); b.held = 'push'; }); once(S, t, 5.8, () => b.hit(a));
+      } },
+    { tag: 'beacon-respawn', act: 2, beats: 8, action: 'The Blue Beacon is still lit, so Sunny_Fox comes back and runs out again with Lucky_Otter.', cues: [[3, 'lift'], [5.5, 'boost']],
+      set(S) {
+        const h = S.map.islands[0], s = h.spawns; S.away(0, 2, 3); S.put(1, s[1][0], s[1][2], s[0][0], s[0][2]);
+        const p = S.actors[0].host; p.alive = false; p.respawnAt = BB.today() + 1400; S.home = h;
+        const c = h.beacon, f = Math.sign(-h.cz); S.f = f;
+        S.cam(s[0][0] - 4, 3.6, s[0][2] + f * 6, (s[0][0] + c[0]) / 2 - 0.4, 2, (s[0][2] + c[2]) / 2, 56);
+      },
+      play(S, t) { const s = S.home.spawns; once(S, t, 3.2, () => { S.actors[0].held = S.actors[1].held = 'sword'; S.actors[1].keys.jump = true; }); once(S, t, 4, () => { S.actors[1].keys.jump = false; }); once(S, t, 5.4, () => { S.actors[0].go(1.1, s[0][2] + S.f * 9, true); S.actors[1].go(-0.1, s[1][2] + S.f * 9, true); }); } },
+    { tag: 'duo-beacon', act: 2, beats: 8, action: 'Lucky_Otter blows the guard away with a Gust orb while Sunny_Fox breaks the Green Beacon.', cues: [[1, 'boost'], [1.5, 'hit'], [3, 'block'], [6, 'finish']],
+      set(S) {
+        const h = S.map.islands[1], c = h.beacon, f = Math.sign(-h.cz); S.core = c; S.f = f; S.away(3);
+        S.put(2, c[0] + 0.5, c[2] + 0.5 + f * 2.6, c[0] + 0.5, 0); S.put(1, c[0] - 1.1, c[2] + 0.5 + f * 6, c[0], c[2] + f * 2.6); S.put(0, c[0] + 1.9, c[2] + 0.5 + f * 6.4, c[0], c[2]);
+        S.actors[2].held = 'sword'; S.actors[0].held = 'pickaxe'; S.host.beacons[1].hp = 22; S.beacons[1].set(22 / C.BEACON_HP, 0, false);
+        S.cam(c[0] + 0.5, 4.6, c[2] + f * 10.4, c[0] + 0.5, 2, c[2] + f * 1.5);
+      },
+      play(S, t) { const c = S.core; once(S, t, 0.8, () => { const b = S.actors[2].P.box; S.actors[1].throwAt(b.x, b.y + 1.1, b.z); }); once(S, t, 1.2, () => S.actors[0].go(c[0] + 0.2, c[2] + 0.5 + S.f * 2.5, true)); once(S, t, 2.6, () => { S.actors[0].goal = null; S.actors[0].work(c); }); if (S.beacons[1].broken) S.actors[0].work(null); once(S, t, 6.4, () => { S.actors[0].keys.jump = S.actors[1].keys.jump = true; }); } },
+    { tag: 'last-stand', act: 3, beats: 8, hour: 16.6, action: 'The world crumbles around the middle island, and both Blue partners push the last Green player off the edge.', cues: [[1, 'blade'], [2, 'blade'], [4, 'blade'], [6, 'finish']],
+      set(S) {
+        S.late(2.9); S.host.players[3].out = true; S.away(3); S.host.tick();
+        S.put(2, 0.5, 9.2, 0, 0); S.put(0, -2.6, 6.4, 0.5, 8); S.put(1, 3.6, 6.4, 0.5, 8); for (const i of [0, 1, 2]) S.actors[i].held = 'sword';
+        S.cam(0.5, 4.3, 1.9, 0.5, 0.6, 9, 56);
+      },
+      play(S, t) {
+        const [a, b, g] = S.actors, near = (p, s) => { const q = g.P.box; p.go(q.x + s, q.z - 1); };
+        if (g.alive && t < 5.8) for (const [p, s] of [[a, -1.7], [b, t < 4.2 ? 1.7 : 0.5]])   // the push comes from the front
+           if (Math.hypot(g.P.box.x + s - p.P.box.x, g.P.box.z - 1 - p.P.box.z) > 0.4) near(p, s);
+        for (const [at, x, y] of [[1, a, g], [2, b, g], [3, g, a], [4, a, g]]) { once(S, t, at, () => x.hit(y)); once(S, t, at + 0.5, () => g.go(0.5, 9.4)); }
+        once(S, t, 5, () => { b.held = 'push'; }); once(S, t, 5.8, () => b.hit(g));
+        once(S, t, 6.8, () => { a.goal = b.goal = null; a.look(0.5, -4); b.look(0.5, -4); a.keys.jump = b.keys.jump = true; });
+      } },
+    { tag: 'team-win', act: 3, beats: 4, hour: 16.6, action: 'Sunny_Fox and Lucky_Otter are the last team standing and jump for joy.', cues: [[0, 'finish'], [2, 'jump']],
+      set(S) { S.late(0); S.away(2, 3); S.host.tick(); S.put(0, -0.8, 6.5, 0.4, 12); S.put(1, 1.8, 6.5, 0.6, 12); for (const i of [0, 1]) { S.actors[i].held = 'sword'; } S.cam(0.5, 2.9, 12.4, 0.5, 1.9, 4); },
+      play(S, t) { S.actors[0].keys.jump = t < 3.2; S.actors[1].keys.jump = t > 0.4 && t < 3.4; } },
+  ];
+
+  // ---- one picture after the other ---------------------------------------------------
+  const screen = document.createElement('canvas'), out = document.createElement('canvas');
+  out.width = W; out.height = H;
+  let renderer = null, stage = null, next = -1;
+  function draw(nr, frame, count) {
+    if (!renderer) {
+      renderer = new THREE.WebGLRenderer({ canvas: screen, antialias: true, preserveDrawingBuffer: true });
+      renderer.setPixelRatio(1); renderer.setSize(W, H, false); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    }
+    own(() => {
+      // A scene starts at picture 0. Asked for another picture? Then play up to it.
+      if (!stage || stage.nr !== nr || frame === 0 || frame < next) {
+        if (stage) stage.dispose();
+        stage = null; const S = new Stage(nr); SCENES[nr].set(S); S.live = true; S.look(); stage = S; next = 0;
+        if (frame === 0) next = 1;
+      }
+      for (; next <= frame; next++) stage.step(next / count * SCENES[nr].beats);
+      renderer.render(stage.scene, stage.camera);
+    });
+    const g = out.getContext('2d', { alpha: false });
+    g.drawImage(screen, 0, 0, W, H);
+    return out;
+  }
+
+  globalThis.IUArenaDemo = {
+    bpm: BPM,
+    music: 'Original instrumental: bright synth bells and a warm bass over a light electronic drum beat, 120 BPM. It opens with a hit, grows in the fights, goes quiet for the Beacon and ends on one clear chord.',
+    scenes: SCENES.map(({ tag, act, beats, action, cues }) => ({ tag, act, beats, action, cues })),
+    async draw(sceneIndex, frameIndex, frameCount) { return draw(sceneIndex, frameIndex, frameCount); },
+  };
 })();
 
 // =============================================================================
@@ -5854,6 +6111,16 @@ BB.music = {
       }, 450);
     }
 
+    // The page was put away and is shown again (see room.js). The match went on without you.
+    cameBack() {
+      if (this.match) { BB.hud.toast('You were away, so you are back in the lobby'); this.backToLobby({}); return; }
+      if (!this.lobby.pending) return;
+      this.matchInfo = null;
+      if (this.host) { this.host.stop(); this.host = null; }
+      if (this.matchRoom) { this.matchRoom.leave().catch(() => {}); this.matchRoom = null; }
+      this.lobby.cancelPending(false);
+    }
+
     // Back to the lobby after a match (or after leaving as a spectator).
     backToLobby(opts) {
       if (this.leaving) return;   // already on the way
@@ -5898,7 +6165,7 @@ BB.music = {
     loadProfile();
     $('name').value = profile.name || '';
     drawChoices();
-    $('titleNote').textContent = window.claude ? 'Everyone who has this page open right now can join you.' : 'Local test mode: open this page in 2 windows on this computer for a 1v1, or 4 for Normal or 2v2.';
+    $('titleNote').textContent = BB.net.titleText();
     if (BB.arena) BB.arena.titleScreen();   // IU Arena version only
     // A plain button instead of a web form: some sites that show games inside
     // a frame switch forms off, and then a form button does nothing.
@@ -5915,7 +6182,8 @@ BB.music = {
       // turns the camera). This must happen during the click, so it is here.
       // If the browser refuses, the game uses the look fallback (see input.js).
       document.addEventListener('pointerlockerror', () => { BB._lockFailed = true; }, { once: true });
-      try { const p = $('game').requestPointerLock(); if (p && p.catch) p.catch(() => { BB._lockFailed = true; }); } catch (_) { BB._lockFailed = true; }
+      // (A phone has no mouse.)
+      if (!matchMedia('(pointer: coarse)').matches) try { const p = $('game').requestPointerLock(); if (p && p.catch) p.catch(() => { BB._lockFailed = true; }); } catch (_) { BB._lockFailed = true; }
       $('go').disabled = true; $('go').textContent = 'Connecting…';
       await BB.net.connect();
       try { BB.game = new BB.Game(profile); } catch (err) {
@@ -5927,9 +6195,7 @@ BB.music = {
       }
       $('title').hidden = true;
       BB.audio.play('enter');
-      let helped = false;
-      try { helped = !!sessionStorage.getItem('bb-helped'); sessionStorage.setItem('bb-helped', '1'); } catch (_) {}
-      if (!helped) BB.hud.help(true);
+      if (BB.store.firstTime()) BB.hud.help(true);
     };
   }
   // Saved settings may take a moment to arrive (IU Arena); then show the title.

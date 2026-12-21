@@ -76,6 +76,16 @@
       }, 450);
     }
 
+    // The page was put away and is shown again (see room.js). The match went on without you.
+    cameBack() {
+      if (this.match) { BB.hud.toast('You were away, so you are back in the lobby'); this.backToLobby({}); return; }
+      if (!this.lobby.pending) return;
+      this.matchInfo = null;
+      if (this.host) { this.host.stop(); this.host = null; }
+      if (this.matchRoom) { this.matchRoom.leave().catch(() => {}); this.matchRoom = null; }
+      this.lobby.cancelPending(false);
+    }
+
     // Back to the lobby after a match (or after leaving as a spectator).
     backToLobby(opts) {
       if (this.leaving) return;   // already on the way
@@ -120,7 +130,7 @@
     loadProfile();
     $('name').value = profile.name || '';
     drawChoices();
-    $('titleNote').textContent = window.claude ? 'Everyone who has this page open right now can join you.' : 'Local test mode: open this page in 2 windows on this computer for a 1v1, or 4 for Normal or 2v2.';
+    $('titleNote').textContent = BB.net.titleText();
     if (BB.arena) BB.arena.titleScreen();   // IU Arena version only
     // A plain button instead of a web form: some sites that show games inside
     // a frame switch forms off, and then a form button does nothing.
@@ -137,7 +147,8 @@
       // turns the camera). This must happen during the click, so it is here.
       // If the browser refuses, the game uses the look fallback (see input.js).
       document.addEventListener('pointerlockerror', () => { BB._lockFailed = true; }, { once: true });
-      try { const p = $('game').requestPointerLock(); if (p && p.catch) p.catch(() => { BB._lockFailed = true; }); } catch (_) { BB._lockFailed = true; }
+      // (A phone has no mouse.)
+      if (!matchMedia('(pointer: coarse)').matches) try { const p = $('game').requestPointerLock(); if (p && p.catch) p.catch(() => { BB._lockFailed = true; }); } catch (_) { BB._lockFailed = true; }
       $('go').disabled = true; $('go').textContent = 'Connecting…';
       await BB.net.connect();
       try { BB.game = new BB.Game(profile); } catch (err) {
@@ -149,9 +160,7 @@
       }
       $('title').hidden = true;
       BB.audio.play('enter');
-      let helped = false;
-      try { helped = !!sessionStorage.getItem('bb-helped'); sessionStorage.setItem('bb-helped', '1'); } catch (_) {}
-      if (!helped) BB.hud.help(true);
+      if (BB.store.firstTime()) BB.hud.help(true);
     };
   }
   // Saved settings may take a moment to arrive (IU Arena); then show the title.

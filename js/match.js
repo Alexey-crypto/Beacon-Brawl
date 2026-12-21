@@ -17,7 +17,7 @@
   // tiny 16x16 picture for each step, then shown on a box just over the block.
   // ---------------------------------------------------------------------------
   const CRACK_STEPS = 8;
-  function makeCrackTextures() {
+  BB.makeCrackTextures = function () {
     const rnd = BB.util.rng(7331), N = 16;
     // Several cracks start near the middle and wander outward a pixel at a time.
     const walks = [];
@@ -60,7 +60,7 @@
       textures.push(t);
     }
     return textures;
-  }
+  };
 
   BB.Match = class {
     // info = { id, mode, seed, players: [{ peer, name, color, body, slot }], host }
@@ -105,7 +105,7 @@
       this.outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.01, 1.01, 1.01)), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8 }));
       this.outline.visible = false; this.scene.add(this.outline);
       // Cracks on the block you are breaking (see makeCrackTextures above).
-      this.crackTex = makeCrackTextures();
+      this.crackTex = BB.makeCrackTextures();
       this.cracks = new THREE.Mesh(new THREE.BoxGeometry(1.006, 1.006, 1.006), new THREE.MeshBasicMaterial({
         map: this.crackTex[0], transparent: true, depthWrite: false, fog: false,
         polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));

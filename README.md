@@ -12,7 +12,7 @@ The game needs a small local web server, because browsers block some features wh
 2. Go to the game folder:
 
    ```bash
-   cd "/Users/alexeyk/Games/Beacon Brawl"
+   cd "path/to/Beacon Brawl"
    ```
 
 3. Start a web server (Ruby comes with your Mac):
@@ -42,15 +42,16 @@ It runs as a Claude artifact, and everyone who has the page open at the same mom
 python3 tools/arena/build.py
 ```
 
-What is different there:
+It is the same game: the same pictures, rules, rewards and modes. Only these things around it are different:
 
 - **Names** are picked from a ready-made list ("New name" button), because children see each other's names.
-- **Practice alone** (P, or the button in the lobby): your own island without opponents, while you wait. A real match still needs 2 players (Duels) or 4 (Normal and Doubles), and there are no bots.
-- **Outside IU Arena** (for example the `arena/` page on GitHub Pages) it is practice only. The pads say that matches can't start there instead of queueing you.
 - **Online play** goes through Arena's room (up to 8 players). If your connection drops for a moment, you come back into the match.
-- **Progress** (trophies, visits, look, view, music) is saved in Arena under `progress.v1`.
+- **Progress** (trophies, wins and stats, visits, look, view, music) is saved in Arena under `progress.v1`. This version does not use the browser's own storage.
+- **Outside IU Arena** (for example the `arena/` page on GitHub Pages) it is practice only, and it forgets everything when you close it. Play the normal page there: it keeps your saves.
 
-Good to know: one player's browser still runs each match and checks every request, so a cheating host is possible. Trophy counts are each player's own claim. Real protection needs match rules on a server.
+Good to know: one player's browser still runs each match and checks every request, so a cheating host is possible. Trophies, wins and stats are each player's own claim. They are for fun and prove nothing: real protection needs match rules on a server, and Arena does not have those for this game yet.
+
+The storyboard and the instructions for the game's video are in [IU-VIDEO.md](IU-VIDEO.md).
 
 ### Testing it
 
@@ -60,13 +61,13 @@ First time only:
 python3 -m venv .venv && .venv/bin/pip install playwright && .venv/bin/playwright install --only-shell chromium
 ```
 
-Every time (about a minute and a half):
+Every time (a few minutes; it opens at most 4 invisible browsers at once, `JOBS=2` before the command makes it 2):
 
 ```bash
 .venv/bin/python tests/arena/run.py
 ```
 
-The tests use a simulated Arena room, not the real one.
+To run only some checks, add their names, for example `parity demo`. The tests use a simulated Arena room, not the real one. The `parity` checks put the normal game and the Arena version next to each other in every menu and mode. The test browser cannot capture a mouse, so try that by hand: click the game, turn far to both sides, press Esc, click again.
 
 ## Controls
 
@@ -112,6 +113,7 @@ The tests use a simulated Arena room, not the real one.
 - **Water:** its surface sits a little below the block top, rises and falls in waves, and its pattern flows. The lobby fountain is 4 blocks deep for swimming.
 - **Night lighting:** lanterns and campfires light up the blocks around them in warm light, Lumite in teal light and glow crystals in violet light. The light spreads through open air and stops at walls, and is strongest at night. Player islands have lantern posts at the landing and along the path, crystals around the Beacon and on the outcrop, a lantern inside the trading tent, the campfire, and a lantern hanging over the dig site. Fireflies drift over every island at night, and over the lobby.
 - **Graphics:** our own 16x16 pixel-art texture pack (a few hand-picked shades per material, painted by code), soft corner shadows where blocks meet (ambient occlusion), and two views: press V to switch between first person (see through your own eyes; your body faces where you look) and third person, which is remembered on your computer. The third-person camera never goes inside blocks: when a wall is behind you it rises over you. It never swings around you; only your mouse turns the view.
+- **Practice alone** (P, or the button in the lobby): your own island without opponents, while you wait. Nothing in it counts for your stats.
 - **Matchmaking:** step on the Duels, Normal or Doubles pad. Each mode has its own queue; stepping on another pad switches. When 2 (Duels) or 4 (Normal, Doubles) players are in, a 15 s countdown runs, then everyone teleports to their island. Extra players wait for the next match.
 - **Strong blocks:** Copper, Silver and Crystal blocks take 0.7, 1.5 and 3 seconds to break with a pickaxe (twice as long by hand); a cube takes 0.3. `MINE_TIME` in `config.js` makes all blocks faster or slower. The host measures the time, so nobody can break them faster.
 - **Beacon upgrades** cost Lumite, which only grows on the middle island: Beacon repair (+20 health, until the Beacons fade), healing light (you heal faster near your Beacon), alarm light (warns you when somebody comes near it) and growth light (trees and ores on your island grow back twice as fast). They work until your Beacon breaks. Small colored lights around a Beacon show which upgrades it has. Numbers: `UPGRADES` and `SHOP` in `config.js`.
@@ -163,7 +165,10 @@ Everything is plain JavaScript in `js/`, loaded in order by `index.html`. Every 
 | `input.js` | Keyboard, mouse and touch controls. |
 | `player.js` | Your movement physics, jumping, sprinting, crouching, swimming, ore powers and the first- and third-person cameras. |
 | `audio.js` | Small sound effects made with code. |
-| `net.js` | Connection layer: the online room, or a local room between browser windows. |
+| `store.js` | What the browser remembers between visits (not in the Arena version). |
+| `room.js` | A room of players: who is there, what they share, and messages. |
+| `net.js` | The connections of the normal version: the online room, or browser windows on one computer. |
+| `practice.js` | Practice alone. |
 | `host.js` | The match server: checks every request and sends numbered events. |
 | `match.js` | A match as one player sees it: applies host events and sends your requests. |
 | `lobby.js` | Lobby walking, the queue and matchmaking. |
@@ -198,5 +203,6 @@ Everything is plain JavaScript in `js/`, loaded in order by `index.html`. Every 
 - `index.html`: the page, HUD and styles
 - `js/`: game code
 - `arena/`: the built IU Arena version (made by `tools/arena/build.py`)
-- `tools/arena/`: the Arena-only code and the build script
+- `tools/arena/`: the Arena-only code, the build script, and the tools that record the video
+- `IU-VIDEO.md`: the plan for the game's video
 - `tests/arena/`: checks for the Arena version

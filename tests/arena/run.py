@@ -15,7 +15,7 @@ import playwright
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 ARENA = ROOT / 'arena'
-SUITES = ['launch', 'saves', 'play', 'touch', 'online2', 'match4', 'takeover', 'original', 'controls', 'leavers', 'duel', 'duel2', 'still', 'offline', 'endgame', 'endgame2', 'upgrades', 'healing', 'gust', 'doubles', 'doubles2', 'stats']
+SUITES = ['launch', 'saves', 'play', 'touch', 'online2', 'match4', 'takeover', 'original', 'controls', 'leavers', 'duel', 'duel2', 'still', 'offline', 'endgame', 'endgame2', 'upgrades', 'healing', 'gust', 'doubles', 'doubles2', 'stats', 'look', 'parity', 'parity2', 'parity3', 'parity4', 'demo']
 problems = []
 
 def check(ok, text):
@@ -45,7 +45,8 @@ def static():
     check(refs and all(r in files for r in refs), 'every linked file exists with the exact name: ' + ', '.join(refs))
     for name in ['index.html', 'style.css', 'game.js', 'three.min.js']:
         text = files[name].decode('utf-8')
-        bad = [w for w in ['fetch(', 'eval(', 'new Function', 'WebSocket', 'new Worker', '<iframe', '<form', 'import(', 'sendBeacon', 'RTCPeer', 'rel="manifest"', 'rel="icon"', 'preconnect', '@import'] if w in text]
+        bad = [w for w in ['fetch', 'XMLHttpRequest', 'sessionStorage', 'localStorage', 'indexedDB', 'postMessage', 'BroadcastChannel', 'window.claude', 'window.parent', 'window.top', 'window.open', 'src="${', 'eval(', 'new Function', 'WebSocket', 'new Worker', '<iframe', '<form', 'import(', 'sendBeacon', 'RTCPeer', 'rel="manifest"', 'rel="icon"', 'preconnect', '@import'] if w in text]
+        bad += re.findall(r'\blocation\s*[.=\[]|\.src\s*=(?!=)', text)
         if name != 'three.min.js': bad += re.findall(r'https?://[^\s"\')]+', text)
         check(not bad, f'{name}: nothing from outside, no forbidden features {bad or ""}')
     node = pathlib.Path(playwright.__file__).parent / 'driver' / 'node'
@@ -75,9 +76,9 @@ def main():
             try: out, _ = job.communicate(timeout=150)
             except subprocess.TimeoutExpired: job.kill(); out, _ = job.communicate(); out += '  FAIL  time limit\n'
             return out, job.returncode
-        # At most 4 browsers at a time. The longest checks start first.
-        order = sorted(todo, key=lambda n: n not in ('upgrades', 'healing', 'gust', 'doubles', 'doubles2', 'stats', 'endgame2', 'endgame', 'leavers', 'match4', 'duel', 'duel2', 'takeover', 'original'))
-        with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        # At most 4 browsers at a time (JOBS=2 for a slow or busy computer). The longest checks start first.
+        order = sorted(todo, key=lambda n: n not in ('demo', 'parity', 'parity4', 'parity3', 'parity2', 'look', 'upgrades', 'healing', 'gust', 'doubles', 'doubles2', 'stats', 'endgame2', 'endgame', 'leavers', 'match4', 'duel', 'duel2', 'takeover', 'original'))
+        with concurrent.futures.ThreadPoolExecutor(int(os.environ.get('JOBS', 4))) as pool:
             jobs = {name: pool.submit(run, name) for name in order}
             for name in todo:
                 out, code = jobs[name].result()

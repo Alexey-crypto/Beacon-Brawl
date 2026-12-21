@@ -65,7 +65,7 @@
       this.replayed = {};
       this.started = false; this.over = false;
       this.startedAt = 0; this.faded = 0; this.edge = Infinity; this.decideAt = 0; this.finalists = [];   // endgame
-      this.startAt = Date.now() + (info.practice ? 0 : C.COUNTDOWN_S * 1000);   // practice starts right away
+      this.startAt = BB.today() + (info.practice ? 0 : C.COUNTDOWN_S * 1000);   // practice starts right away
       this.gen = from ? (from.hostGen || 0) + 1 : 0;   // how many times this match has changed host
 
       if (from) this.takeOver(from, fresh);
@@ -76,7 +76,7 @@
 
     // Continue a match whose host left, from what this player's screen knows.
     takeOver(mc, fresh) {
-      const now = Date.now();
+      const now = BB.today();
       // Some players may already have heard a little more from the old host than
       // I did. Number my events well past that, so nobody skips them as "old".
       const heard = this.room.peers().map(q => q.presence && q.presence.ack).filter(n => Number.isInteger(n) && n < mc.nextSeq + 5000);
@@ -135,11 +135,11 @@
       }
       send();
       this.out = [];
-      this.lastFlush = Date.now();
+      this.lastFlush = BB.today();
     }
     // Send old events again to a player who missed some.
     replay(peer, need) {
-      const now = Date.now(), r = this.replayed[peer];
+      const now = BB.today(), r = this.replayed[peer];
       if (r && r.need === need && now - r.at < 1500) return;
       this.replayed[peer] = { need, at: now };
       if (need < this.logStart) { this.room.emit('ev', { s: this.logStart, e: [], j: 1 }).catch(() => {}); need = this.logStart; }
@@ -178,7 +178,7 @@
     // Every player shares `ack` = the next event number they expect. If someone
     // is behind for a while (a message got lost, or they joined late), resend.
     checkAcks() {
-      const now = Date.now();
+      const now = BB.today();
       if (now - this.lastFlush < 800) return;
       for (const peer of this.room.peers()) {
         const ack = peer.presence && peer.presence.ack;
@@ -195,7 +195,7 @@
       if (type === 'drink') return this.drink(p);
       if (p.drink && type !== 'buy') return;   // your hands are busy while you drink
       if (type === 'mine') return this.mine(p, n(a[0]), n(a[1]), n(a[2]));
-      if (type === 'dig') { p.dig = { x: n(a[0]), y: n(a[1]), z: n(a[2]), at: Date.now() }; return; }   // starts breaking a tough block
+      if (type === 'dig') { p.dig = { x: n(a[0]), y: n(a[1]), z: n(a[2]), at: BB.today() }; return; }   // starts breaking a tough block
       if (type === 'place') return this.place(p, n(a[0]), n(a[1]), n(a[2]), n(a[3]));
       if (type === 'hitp') return this.hitPlayer(p, n(a[0]));
       if (type === 'throw') return this.throwGust(p, Number(a[0]) || 0, Number(a[1]) || 0, Number(a[2]) || 0);
@@ -217,7 +217,7 @@
 
     // ---- actions ---------------------------------------------------------------
     mine(p, x, y, z) {
-      const now = Date.now();
+      const now = BB.today();
       if (now < p.nextMine) return;
       p.nextMine = now + 60;
       if (!this.near(p, x + 0.5, y + 0.5, z + 0.5, C.MINE_REACH + 1.2)) return;   // a little extra: positions arrive a moment late
@@ -251,7 +251,7 @@
       // The growth light of a Beacon makes its island grow back faster.
       const isl = this.map.islands.find(i => Math.hypot(x - i.cx, z - i.cz) <= i.R + 3);
       const faster = (isl && this.has(isl.slot, 'grow') ? C.UPGRADES.grow.speed : 1) * (kind === 'wood' ? 1 : this.oreSp);
-      this.respawns.set(BB.util.key(x, y, z), { x, y, z, id, at: Date.now() + s * 1000 / faster });
+      this.respawns.set(BB.util.key(x, y, z), { x, y, z, id, at: BB.today() + s * 1000 / faster });
     }
 
     // Does this Beacon have an upgrade that works right now?
@@ -285,7 +285,7 @@
     }
 
     hitPlayer(p, slot) {
-      const t = this.players[slot], now = Date.now();
+      const t = this.players[slot], now = BB.today();
       if (!t || t.team === p.team || !t.alive || !t.pos || !p.pos) return;   // never yourself or your partner
       if (now < p.nextHit) return;
       p.nextHit = now + C.HIT_COOLDOWN_S * 1000 - 60;
@@ -301,7 +301,7 @@
     // Player p hurts player t (armor blocks a part) and pushes them away.
     hurt(t, p, damage, kx, ky, kz) {
       const dmg = Math.max(0.5, Math.round(damage * (1 - C.ARMOR[t.armor].protect) * 2) / 2);
-      t.hp = Math.max(0, t.hp - dmg); t.lastHitBy = p.slot; t.lastHitAt = t.lastDamageAt = Date.now();
+      t.hp = Math.max(0, t.hp - dmg); t.lastHitBy = p.slot; t.lastHitAt = t.lastDamageAt = BB.today();
       this.push(['hit', t.slot, +kx.toFixed(2), +ky.toFixed(2), +kz.toFixed(2), p.slot]);
       this.push(['hp', t.slot, t.hp]);
       this.stopDrink(t);
@@ -310,7 +310,7 @@
 
     // Gust orb: throw it in the direction (dx, dy, dz).
     throwGust(p, dx, dy, dz) {
-      const now = Date.now(), G = C.GUST, l = Math.hypot(dx, dy, dz);
+      const now = BB.today(), G = C.GUST, l = Math.hypot(dx, dy, dz);
       if (!(p.inv.gust > 0) || !p.pos || now < p.nextThrow || !(l > 0.01) || !Number.isFinite(l)) return;
       p.nextThrow = now + G.COOLDOWN_S * 1000 - 60;
       p.inv.gust--; this.pushInv(p);
@@ -356,12 +356,12 @@
     // Ember tea: takes a moment to drink (tick() finishes it).
     drink(p) {
       if (p.drink || !(p.inv.tea > 0) || p.hp >= C.MAX_HP) return;
-      p.drink = Date.now(); this.push(['drink', p.slot, 1]);
+      p.drink = BB.today(); this.push(['drink', p.slot, 1]);
     }
     stopDrink(p) { if (p.drink) { p.drink = 0; this.push(['drink', p.slot, 0]); } }
 
     hitBeacon(p, slot) {
-      const b = this.beacons[slot], now = Date.now();
+      const b = this.beacons[slot], now = BB.today();
       if (slot === p.team || !b || b.broken) return;
       if (now < p.nextHit) return;
       p.nextHit = now + 330;
@@ -391,7 +391,7 @@
       if (g.tea) p.inv.tea += g.tea;
       if (g.gust) p.inv.gust += g.gust;
       if (g.armor) p.armor = g.armor;
-      if (g.shield) { b.shield = C.BEACON_SHIELD_HP; b.shieldUntil = Date.now() + C.BEACON_SHIELD_S * 1000; this.push(['bcn', p.team, b.hp, b.shield, 0, -1]); }
+      if (g.shield) { b.shield = C.BEACON_SHIELD_HP; b.shieldUntil = BB.today() + C.BEACON_SHIELD_S * 1000; this.push(['bcn', p.team, b.hp, b.shield, 0, -1]); }
       if (g.up) { b.up[g.up] = true; this.push(['up', p.team, g.up]); }
       if (g.repair) { b.hp = Math.min(C.BEACON_HP, b.hp + g.repair); this.push(['bcn', p.team, b.hp, b.shield, 0, -1]); }
       this.pushInv(p);
@@ -414,12 +414,12 @@
       if (!cells.length) return;
       p.inv[res]--;
       this.pushInv(p);
-      this.bridges.push({ cells, at: Date.now() + C.LIGHT_BRIDGE_LIFE_S * 1000 });
+      this.bridges.push({ cells, at: BB.today() + C.LIGHT_BRIDGE_LIFE_S * 1000 });
     }
 
     onVoid(p) {
       if (!p.alive) return;
-      const by = Date.now() - p.lastHitAt < 8000 ? p.lastHitBy : -1;
+      const by = BB.today() - p.lastHitAt < 8000 ? p.lastHitBy : -1;
       this.ko(p, by, 'void');
     }
 
@@ -435,7 +435,7 @@
       this.stopDrink(p);
       p.alive = false; p.hp = 0;
       const out = this.beacons[p.team].broken;
-      if (out) p.out = true; else p.respawnAt = Date.now() + C.RESPAWN_DELAY_S * 1000;
+      if (out) p.out = true; else p.respawnAt = BB.today() + C.RESPAWN_DELAY_S * 1000;
       if (!C.KEEP_ITEMS) { const keep = { sword: p.inv.sword, pickaxe: p.inv.pickaxe, push: p.inv.push }; p.inv = Object.assign(emptyInv(), keep); this.pushInv(p); }
       // A small reward for whoever did it.
       const k = by >= 0 && by !== p.slot ? this.players[by] : null, paid = !!k && !k.out;
@@ -505,7 +505,7 @@
 
     // ---- timers ----------------------------------------------------------------
     tick() {
-      const now = Date.now();
+      const now = BB.today();
       // Also read requests here, in case the host's window is in the background.
       this.onPeers(this.room.peers());
       this.checkAcks();

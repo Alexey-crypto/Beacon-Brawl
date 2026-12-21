@@ -24,7 +24,8 @@
   const SAVE_KEY = 'progress.v1';
   const progress = { v: 1, visits: 0, trophies: 0, name: '', body: 'blocky', color: '#3a7bd5', view: 'third', music: 'on', stats: BB.stats.clean() };
   let canSave = true, savedRev = null, saveWaiters = [];
-  const plain = BB.store;      // the normal browser storage, used when Arena is not there
+  const memory = new Map();    // outside Arena (preview, GitHub Pages): remembered until the page closes
+  let shown = false;
 
   // Take over only values of the right type and size.
   function readSave(d) {
@@ -43,7 +44,7 @@
   function save() {
     if (!canSave) return Promise.resolve(false);
     const text = JSON.stringify(progress);
-    if (!iu) { plain.set(SAVE_KEY, text); return Promise.resolve(true); }
+    if (!iu) { memory.set(SAVE_KEY, text); return Promise.resolve(true); }
     return new Promise(resolve => {
       const done = ok => { saveWaiters = saveWaiters.filter(w => w !== done); clearTimeout(t); resolve(ok); };
       const t = setTimeout(() => done(false), 4000);
@@ -55,6 +56,7 @@
 
   // The game's own storage names, pointed at the checkpoint above.
   BB.store = {
+    firstTime() { const first = !shown; shown = true; return first; },   // shows the help once
     get(key) {
       if (key === 'bb-trophies') return String(progress.trophies);
       if (key === 'bb-view') return progress.view;
@@ -73,26 +75,20 @@
         const p = JSON.parse(value);
         Object.assign(progress, { name: p.name, body: p.body, color: p.color, visits: progress.visits + 1 });
       } else return;
-      if (!iu && key !== 'bb-profile') plain.set(key, value);   // shared with the normal version on this site
       save().then(ok => { if (!ok && iu && BB.game) BB.hud.toast('Progress is not saved yet. It is tried again at your next trophy or setting.'); });
     },
   };
 
-  // The stats of the normal version on this site, if there are any.
-  function plainStats() { try { return JSON.parse(plain.get('bb-stats')); } catch (_) { return null; } }
-
   async function load() {
     let text = null;
-    try { text = iu ? await Promise.race([iu.storage.getItem(SAVE_KEY), wait(4000).then(() => { throw Error('slow'); })]) : plain.get(SAVE_KEY); }
+    try { text = iu ? await Promise.race([iu.storage.getItem(SAVE_KEY), wait(4000).then(() => { throw Error('slow'); })]) : memory.get(SAVE_KEY); }
     catch (_) { if (iu) canSave = false; }          // could not read: never overwrite what may be there
-    if (typeof text !== 'string') { if (iu) return; text = '{"v":1}'; }
+    if (typeof text !== 'string') return;           // nothing saved yet
     let d = null;
     try { d = JSON.parse(text); } catch (_) {}
     if (!d || typeof d !== 'object') return;        // damaged: start fresh
     if (d.v !== 1) { canSave = !(d.v > 1); return; }   // made by a newer game: leave it alone
     readSave(d);
-    if (!iu) readSave({ ...progress, trophies: Math.max(progress.trophies, parseInt(plain.get('bb-trophies'), 10) || 0),
-      view: plain.get('bb-view') || progress.view, music: plain.get('bb-music') || progress.music, stats: plainStats() || progress.stats });
   }
 
   // ---------------------------------------------------------------------------
@@ -123,7 +119,7 @@
   // ---------------------------------------------------------------------------
   // 3. ONLINE through Arena's room.
   //
-  // The game's LocalRoom (net.js) already does the hard part: who is here,
+  // The game's LocalRoom (room.js) already does the hard part: who is here,
   // messages by topic, one room per match. It only needs a "wire". This one
   // packs everything into at most 15 messages a second, each under 4 KB.
   //
@@ -142,10 +138,10 @@
     events: [],             // messages waiting to be sent, in order
     peers: new Map(),       // Arena player id -> { b, seen, top, look }
 
-    wire(name) {
+    wire(name, receive) {
       const w = {
-        onmessage: null,
-        postMessage: m => {
+        receive,
+        send: m => {
           if (m.t === 'pres') hub.looks.set(name, m.p);                            // only the newest counts
           else if (m.t === 'bye') { hub.looks.delete(name); hub.lastLook.delete(name); hub.events.push([name, { t: 'bye' }]); }
           else if (m.t === 'hello') hub.events.push([name, { t: 'hello' }]);
@@ -201,13 +197,13 @@
       for (const item of d.m) {
         if (!Array.isArray(item) || !isRoom(item[0]) || !item[1]) continue;
         const [room, m] = item, w = this.wires.get(room);
-        if (!w || !w.onmessage) continue;
-        if (m.t === 'pres' && newest && m.p && typeof m.p === 'object' && !Array.isArray(m.p)) w.onmessage({ data: { t: 'pres', p: m.p, from: d.b } });
-        else if (m.t === 'hello' || m.t === 'bye') w.onmessage({ data: { t: m.t, from: d.b } });
-        else if (m.t === 'ev' && (m.topic === 'mm' || m.topic === 'ev')) w.onmessage({ data: { t: 'ev', topic: m.topic, data: m.data, from: d.b } });
+        if (!w) continue;
+        if (m.t === 'pres' && newest && m.p && typeof m.p === 'object' && !Array.isArray(m.p)) w.receive({ t: 'pres', p: m.p, from: d.b });
+        else if (m.t === 'hello' || m.t === 'bye') w.receive({ t: m.t, from: d.b });
+        else if (m.t === 'ev' && (m.topic === 'mm' || m.topic === 'ev')) w.receive({ t: 'ev', topic: m.topic, data: m.data, from: d.b });
       }
     },
-    gone(b) { for (const w of [...this.wires.values()]) if (w.onmessage) w.onmessage({ data: { t: 'bye', from: b } }); },
+    gone(b) { for (const w of [...this.wires.values()]) w.receive({ t: 'bye', from: b }); },
     resend() { this.lastLook.clear(); },
 
     // Arena tells us who is in the room (also right after a reconnect).
@@ -247,24 +243,17 @@
     setInterval(() => hub.flush(), SEND_EVERY_MS);
     return true;
   }
-  // Opened outside IU Arena, for example as the arena/ page on GitHub Pages.
-  if (!iu) BB.net.offlineText = /\/arena\/(index\.html)?$/.test(location.pathname)
-    ? 'Matches can\'t start on this page. To play Duels, Normal or Doubles, use the link without "arena/" at the end.'
-    : 'Matches can\'t start on this page, only on IU Arena. You can practice alone here.';
-  const quietWire = () => ({ onmessage: null, postMessage() {}, close() {} });   // practice: nobody else listens
-  const net = BB.net, LocalRoom = net.LocalRoom, joinNormal = net.joinMatchRoom;
+  // Opened outside IU Arena, for example as a preview or on GitHub Pages.
+  if (!iu) BB.net.offlineText = 'Matches can\'t start on this page, only on IU Arena. You can practice alone here.';
+  const net = BB.net;
   net.connect = async function () {
     if (this.room) return this.room;
     this.canHost = true;
     this.mode = iu ? 'online' : 'offline';
-    this.room = new LocalRoom('lobby', iu ? n => hub.wire(n) : quietWire);
+    this.room = new this.LocalRoom('lobby', iu ? (n, receive) => hub.wire(n, receive) : null);
     this._locals.push(this.room);
     enterRoom(r => hub.room(r), m => hub.receive(m), () => hub.offline());
     return this.room;
-  };
-  net.joinMatchRoom = function (name) {
-    if (name.startsWith('m-solo')) return Promise.resolve(new LocalRoom(name, quietWire));
-    return joinNormal.call(this, name);
   };
   const countText = BB.hud.lobbyCount;
   BB.hud.lobbyCount = function (n) {
@@ -274,37 +263,7 @@
   };
 
   // ---------------------------------------------------------------------------
-  // 4. PRACTICE: the same match code with only you in it. No opponents, no
-  //    winner; the other islands and their Beacons are there to explore.
-  // ---------------------------------------------------------------------------
-  const pb = document.createElement('button');
-  pb.id = 'practiceBtn'; pb.type = 'button';
-  $('hud').append(pb);
-  let switching = 0;
-  function practice() {
-    const g = BB.game;
-    if (!g || g.lobby.pending || performance.now() < switching) return;
-    if (g.match && !g.match.info.practice) return;
-    switching = performance.now() + 1500;
-    if (g.match) { g.match.over = true; g.backToLobby({}); return; }
-    if (g.lobby.queued) g.lobby.leaveQueue();
-    const me = g.profile;
-    g.prepareMatch({ id: 'solo' + BB.util.id(8), practice: true, seed: Math.floor(Math.random() * 2147483647), host: net.myPeer,
-      players: [{ peer: net.myPeer, slot: 0, name: me.name, color: me.color, body: me.body }] }, true);
-    g.enterMatch();
-  }
-  pb.onclick = () => { pb.blur(); practice(); };
-  addEventListener('keydown', e => { if (BB.util.keyName(e) === 'p' && !e.repeat && !e.metaKey && !e.ctrlKey) practice(); });
-  setInterval(() => {
-    const g = BB.game, m = g && g.match;
-    pb.hidden = !g || (m ? !m.info.practice : !!g.lobby.pending);
-    const key = document.body.classList.contains('touch') ? '' : ' (P)';
-    const text = (m ? 'Leave practice' : 'Practice alone') + key;
-    if (pb.textContent !== text) pb.textContent = text;
-  }, 200);
-
-  // ---------------------------------------------------------------------------
-  // 5. TESTS. Arena calls these. They report what the game really shows.
+  // 4. TESTS. Arena calls these. They report what the game really shows.
   // ---------------------------------------------------------------------------
   // Count what OTHER players did in the queue, after the game handled it.
   let handled = 0;

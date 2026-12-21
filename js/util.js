@@ -76,18 +76,8 @@ BB.util = {
   mmss(s) { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); },
 };
 
-// Small things the game remembers (your look, trophies, view, music on/off).
-// Normally that is the browser's own storage. If the browser does not allow
-// it, they are remembered until the page closes. The IU Arena version swaps
-// this for Arena's storage (see tools/arena/arena.js).
-BB.store = {
-  memory: new Map(),
-  get(key) {
-    try { const v = localStorage.getItem(key); if (v !== null) return v; } catch (_) {}
-    return this.memory.has(key) ? this.memory.get(key) : null;
-  },
-  set(key, value) {
-    this.memory.set(key, String(value));
-    try { localStorage.setItem(key, String(value)); } catch (_) {}
-  },
-};
+// The clock and chance, for everything that moves on the screen and for the host.
+// (The Arena demo recording swaps these three, so it looks the same every time.)
+BB.now = () => performance.now();       // milliseconds since the page opened
+BB.today = () => Date.now();            // the real date and time
+BB.random = () => Math.random();        // 0 to 1

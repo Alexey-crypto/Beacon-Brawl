@@ -121,7 +121,7 @@
         if (h === 'sword' || h === 'pickaxe' || h === 'push') { ic.innerHTML = inv[h] ? ICON[h] : ICON.hand; n.textContent = inv[h] ? '' : 'shop'; }
         else if (h === 'block') {
           const s = BB.PLACE_SHAPES[m.shapeIdx];
-          ic.innerHTML = `<img alt="" src="${BB.tileDataURL(BB.faceTile(s.block, 'side'))}">`;
+          ic.replaceChildren(BB.tilePicture(BB.faceTile(s.block, 'side')));
           n.textContent = inv.blocks[s.id] || 0;
         } else { ic.innerHTML = `<i style="background:${ORE_CSS[h]}"></i>`; n.textContent = inv[h] || 0; }
       });

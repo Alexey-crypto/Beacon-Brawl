@@ -147,7 +147,7 @@
       this.shield = new THREE.Mesh(new THREE.SphereGeometry(2.3, 20, 14), new THREE.MeshBasicMaterial({ color: 0x8fd8ff, transparent: true, opacity: 0.18, depthWrite: false }));
       this.shield.visible = false;
       g.add(this.shield);
-      this.hp = 1; this.broken = false; this.t = Math.random() * 10;
+      this.hp = 1; this.broken = false; this.t = BB.random() * 10;
       this.orbs = [];
     }
     // One small colored light circles the Beacon for every upgrade it has.
@@ -235,8 +235,8 @@
     burst(x, y, z, id, n) {
       const colors = this.calm ? null : BB.tileColors(id);
       if (!colors) return;
-      const r = () => Math.random() - 0.5;
-      for (let i = 0; i < n; i++) this.list.push({ x: x + 0.5 + r() * 0.8, y: y + 0.5 + r() * 0.8, z: z + 0.5 + r() * 0.8, vx: r() * 4, vy: 1.5 + Math.random() * 2.5, vz: r() * 4, t: 0, end: 0.5 + Math.random() * 0.4, c: colors[Math.floor(Math.random() * colors.length)] });
+      const r = () => BB.random() - 0.5;
+      for (let i = 0; i < n; i++) this.list.push({ x: x + 0.5 + r() * 0.8, y: y + 0.5 + r() * 0.8, z: z + 0.5 + r() * 0.8, vx: r() * 4, vy: 1.5 + BB.random() * 2.5, vz: r() * 4, t: 0, end: 0.5 + BB.random() * 0.4, c: colors[Math.floor(BB.random() * colors.length)] });
       if (this.list.length > BITS) this.list.splice(0, this.list.length - BITS);
     }
     update(dt) {
@@ -271,7 +271,7 @@
     fall(gone) {
       const top = gone.filter(g => g[1] > -4), n = Math.min(PIECES, top.length);
       this.list = [];
-      for (let i = 0; i < n; i++) { const g = top[Math.floor(i * top.length / n)]; this.list.push({ x: g[0] + 0.5, y: g[1] + 0.5, z: g[2] + 0.5, v: -Math.random() * 3, t: 0 }); }
+      for (let i = 0; i < n; i++) { const g = top[Math.floor(i * top.length / n)]; this.list.push({ x: g[0] + 0.5, y: g[1] + 0.5, z: g[2] + 0.5, v: -BB.random() * 3, t: 0 }); }
     }
     update(dt, edge) {
       this.wall.visible = edge < Infinity && edge >= 0;
