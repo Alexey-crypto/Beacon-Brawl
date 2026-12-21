@@ -96,6 +96,12 @@ BB.CONFIG = {
   BEACON_DAMAGE: { hand: 1, sword: 2, pickaxe: 4, push: 1 },
   BEACON_SHIELD_HP: 40,
   BEACON_SHIELD_S: 120,
+  // Beacon upgrades (bought with Lumite). They work until your Beacon breaks.
+  UPGRADES: {
+    heal:  { color: '#5adf7a', range: 9, delayS: 2, everyS: 0.6 },   // near your Beacon you heal faster and sooner
+    alarm: { color: '#ff8a5a', range: 16, againS: 10 },              // warns you when somebody comes this close
+    grow:  { color: '#ffd24a', speed: 2 },                           // trees and ores on your island grow back this much faster
+  },
 
   // ---- Armor (index = tier). protect = share of damage blocked ------------
   ARMOR: [
@@ -116,6 +122,9 @@ BB.CONFIG = {
     { id: 'capsule', group: 'Blocks', name: 'Capsule blocks', desc: '4 oval blocks',             cost: { wood: 4 }, give: { block: 'capsule', n: 4 } },
     { id: 'ramp',    group: 'Blocks', name: 'Ramps',          desc: '4 ramps, walk straight up', cost: { wood: 4 }, give: { block: 'ramp', n: 4 } },
     { id: 'half',    group: 'Blocks', name: 'Half blocks',    desc: '8 half-height blocks',      cost: { wood: 3 }, give: { block: 'half', n: 8 } },
+    { id: 'copperB', group: 'Strong blocks', name: 'Copper blocks',  desc: '4 blocks, 2x as tough as cubes',  cost: { cu: 3 }, give: { block: 'copper', n: 4 } },
+    { id: 'silverB', group: 'Strong blocks', name: 'Silver blocks',  desc: '4 blocks, 5x as tough as cubes',  cost: { ag: 4 }, give: { block: 'silver', n: 4 } },
+    { id: 'crystalB', group: 'Strong blocks', name: 'Crystal blocks', desc: '2 blocks, 10x as tough as cubes', cost: { cr: 2 }, give: { block: 'crystal', n: 2 } },
     { id: 'sword',   group: 'Tools',  name: 'Sword',          desc: 'Hits players much harder',  cost: { cu: 6 },   give: { tool: 'sword' } },
     { id: 'pickaxe', group: 'Tools',  name: 'Pickaxe',        desc: 'Mines faster, hurts Beacons', cost: { wood: 10 }, give: { tool: 'pickaxe' } },
     { id: 'push',    group: 'Tools',  name: 'Push tool',      desc: 'Shoves players off the edge', cost: { ag: 4 }, give: { tool: 'push' } },
@@ -125,6 +134,10 @@ BB.CONFIG = {
     { id: 'armor4',  group: 'Armor',  name: 'Crystal armor',  desc: 'Blocks 58% of damage',      cost: { cr: 4 },   give: { armor: 4 } },
     { id: 'armor5',  group: 'Armor',  name: 'Lumite armor',   desc: 'Blocks 70% of damage',      cost: { lum: 3 },  give: { armor: 5 } },
     { id: 'shield',  group: 'Beacon', name: 'Beacon shield',  desc: '+40 Beacon protection for 2 minutes', cost: { au: 4 }, give: { shield: true } },
+    { id: 'repair',  group: 'Beacon', name: 'Beacon repair',  desc: '+20 Beacon health, before the Beacons fade', cost: { lum: 1 }, give: { repair: 20 } },
+    { id: 'heal',    group: 'Beacon', name: 'Healing light',  desc: 'You heal much faster near your Beacon', cost: { lum: 2 }, give: { up: 'heal' } },
+    { id: 'alarm',   group: 'Beacon', name: 'Alarm light',    desc: 'Warns you when someone comes near your Beacon', cost: { lum: 2 }, give: { up: 'alarm' } },
+    { id: 'grow',    group: 'Beacon', name: 'Growth light',   desc: 'Trees and ores on your island grow back 2x faster', cost: { lum: 3 }, give: { up: 'grow' } },
   ],
   SHOP_RANGE: 4,               // how close to your counter you must stand to shop
 

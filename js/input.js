@@ -159,6 +159,10 @@ BB.Input = class {
     // On-screen buttons (data-act="jump" etc.).
     document.querySelectorAll('[data-act]').forEach(b => {
       const act = b.dataset.act;
+      // The button already works when the finger goes down. Without this line the
+      // phone sends a second "click" when the finger lifts, and that one would
+      // land in the shop that just opened and buy whatever is under the finger.
+      b.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
       b.addEventListener('pointerdown', e => {
         e.preventDefault(); e.stopPropagation();
         if (act === 'mine') this.mining = true; else if (act === 'jump') { this.keys[' '] = true; this.pressed.add('jump'); } else if (act === 'crouch') { this.crouchToggle = !this.crouchToggle; b.classList.toggle('on', this.crouchToggle); } else if (act === 'sprint') { this.sprintToggle = !this.sprintToggle; b.classList.toggle('on', this.sprintToggle); } else this.pressed.add(act);

@@ -70,6 +70,7 @@ body[data-scene=match] #net{top:auto;bottom:12px;left:12px;transform:none}
 .bar div{height:100%;border-radius:3px;background:var(--t)}
 .bar .sh{position:absolute;right:0;top:-15px;font-size:11px;color:#8fd8ff}
 .bs{color:var(--quiet);font-size:12px}
+.bs .up{display:inline-block;width:8px;height:8px;border-radius:2px;margin-left:5px;transform:rotate(45deg)}
 #feed{position:absolute;top:60px;right:12px;width:min(340px,60vw);display:grid;gap:5px}
 #feed div{background:var(--panel);border-left:3px solid var(--accent);border-radius:7px;padding:5px 9px;font-size:13px;transition:opacity 1s}
 #feed div.old{opacity:.35}
@@ -123,7 +124,7 @@ body.menu #game{cursor:auto}
 .x{min-height:44px;min-width:44px;border-radius:10px;border:1px solid var(--line);background:#1b1738;cursor:pointer;padding:0 14px}
 #shopRes{display:flex;flex-wrap:wrap;gap:12px;color:var(--quiet);font-size:14px}
 #shopBody h3{font-size:16px;color:var(--accent);margin:16px 0 8px}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
 .item{display:grid;gap:3px;text-align:left;padding:10px 12px;min-height:84px;border-radius:11px;border:1px solid var(--line);background:#1b1738;cursor:pointer}
 .item:hover:not(:disabled){border-color:var(--accent)}
 .item:disabled{opacity:.5;cursor:default}
@@ -284,7 +285,7 @@ body[data-scene=lobby] #touchpad .m{visibility:hidden}
         <li><kbd>1</kbd>–<kbd>9</kbd> or the wheel: choose an item</li>
       </ul>
       <ul>
-        <li><kbd>Q</kbd>: change block shape (cube, rounded, capsule, ramp, half)</li>
+        <li><kbd>Q</kbd>: change block (cube, rounded, capsule, ramp, half, copper, silver, crystal)</li>
         <li><kbd>E</kbd>: open the shop at your counter</li>
         <li><kbd>B</kbd>: light bridge (1 Crystal or Lumite, fades after 20 s)</li>
         <li><kbd>F</kbd>: Copper speed burst. Silver: double jump. Gold: harder hits. Crystal: hold <kbd>Space</kbd> to glide. Hold the ore to use its power.</li>
@@ -294,6 +295,7 @@ body[data-scene=lobby] #touchpad .m{visibility:hidden}
       </ul>
     </div>
     <p><b>On a phone or tablet:</b> drag on the left side to walk, drag on the right side to look, and use the round buttons.</p>
+    <p><b>Protect your Beacon:</b> build around it with Copper, Silver or Crystal blocks, which take much longer to break. Lumite from the middle island buys Beacon upgrades: a repair, faster healing, an alarm and faster ores.</p>
     <p>Trees and ores grow back after a while, but only when nobody is standing on the spot. Lumite only grows on the middle island.</p>
   </div>
 </div>

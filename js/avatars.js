@@ -148,17 +148,27 @@
       this.shield.visible = false;
       g.add(this.shield);
       this.hp = 1; this.broken = false; this.t = Math.random() * 10;
+      this.orbs = [];
+    }
+    // One small colored light circles the Beacon for every upgrade it has.
+    setUpgrades(up) {
+      for (const o of this.orbs) { this.group.remove(o); o.geometry.dispose(); o.material.dispose(); }
+      this.orbs = Object.keys(BB.CONFIG.UPGRADES).filter(k => up[k]).map(k => {
+        const o = new THREE.Mesh(new THREE.OctahedronGeometry(0.22), new THREE.MeshBasicMaterial({ color: BB.CONFIG.UPGRADES[k].color }));
+        o.visible = !this.broken; this.group.add(o); return o;
+      });
     }
     set(hpFrac, shield, broken) {
       this.hp = hpFrac; this.broken = broken;
       this.shield.visible = shield > 0 && !broken;
-      if (broken) { this.coreMat.color.setHex(0x2a2838); this.beam.visible = false; this.light.intensity = 0; }
+      if (broken) { this.coreMat.color.setHex(0x2a2838); this.beam.visible = false; this.light.intensity = 0; for (const o of this.orbs) o.visible = false; }
     }
     update(dt) {
       this.t += dt;
       if (this.broken) return;
       this.core.rotation.y += dt * 0.8;
       this.core.position.y = Math.sin(this.t * 2) * 0.08;
+      this.orbs.forEach((o, i) => { const a = this.t * 1.4 + i * Math.PI * 2 / this.orbs.length; o.position.set(Math.cos(a) * 1.5, 0.9 + Math.sin(this.t * 2 + i) * 0.15, Math.sin(a) * 1.5); o.rotation.y = a; });
       // A damaged Beacon flickers.
       const flick = this.hp < 0.5 ? (Math.sin(this.t * 23) > (this.hp * 2 - 0.6) ? 0.35 : 1) : 1;
       this.beamMat.userData.base = flick;

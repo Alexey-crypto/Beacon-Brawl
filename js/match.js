@@ -76,7 +76,7 @@
 
       // What this screen knows about every player and Beacon (a mirror of the host).
       this.players = info.players.map(p => ({ ...p, hp: C.MAX_HP, armor: 0, inv: BB.emptyInv(), alive: false, out: false, av: null, target: null, flags: 0, held: 'hand' }));
-      this.beacons = this.map.islands.map(() => ({ hp: C.BEACON_HP, shield: 0, broken: false }));
+      this.beacons = this.map.islands.map(() => ({ hp: C.BEACON_HP, shield: 0, broken: false, up: {} }));
       this.beaconViews = this.map.islands.map(isl => new BB.BeaconView(this.scene, this.sky, isl.beacon, BB.TEAMS[isl.slot].color));
       // Middle island glow (Lumite).
       // Fireflies over every island at night.
@@ -290,12 +290,26 @@
             else BB.hud.feed(team(s).name + ' Beacon was broken' + (by >= 0 ? ' by ' + nameOf(by) : '') + '!', team(s).css);
             BB.audio.play('broken');
             if (s === me) BB.hud.banner(by === -2 ? 'Your Beacon faded out!' : 'Your Beacon is broken!', 'No more respawns. Stay on your feet.', 3500);
-            if (s === me && this.shopOpen) BB.hud.renderShop(this);   // no more shields for sale
           } else if (by >= 0 && s === me) { BB.hud.alertBeacon(); BB.audio.play('beacon'); }
           else if (by >= 0 && by === me) BB.audio.play('beacon');
           BB.hud.updateBeacons(this);
+          if (s === me && this.shopOpen) BB.hud.renderShop(this);
           break;
         }
+        case 'up': {   // a Beacon got an upgrade
+          const b = this.beacons[ev[1]]; if (!b || !C.UPGRADES[ev[2]] || b.up[ev[2]]) break;
+          b.up[ev[2]] = true;
+          this.beaconViews[ev[1]].setUpgrades(b.up);
+          BB.audio.play('upgrade', ev[1] === me ? 1 : 0.4);
+          if (ev[1] !== me) BB.hud.feed(team(ev[1]).name + ' upgraded their Beacon', team(ev[1]).css);
+          BB.hud.updateBeacons(this);
+          if (ev[1] === me && this.shopOpen) BB.hud.renderShop(this);
+          break;
+        }
+        case 'alarm':   // only the owner hears it
+          if (ev[1] !== me) break;
+          BB.hud.toast('Alarm: ' + nameOf(ev[2]) + ' is near your Beacon!'); BB.hud.alertBeacon(); BB.audio.play('alarm');
+          break;
         case 'start':
           this.started = true; this.startedAt = performance.now();
           BB.hud.banner('Go!', this.info.practice ? 'Practice alone: mine, build, shop and cross to the other islands.' : this.info.mode === 'duels' ? 'Break the other Beacon, then knock the other player out.' : 'Break the other Beacons. Last one standing wins.', this.info.practice ? 3500 : 2200);
@@ -432,7 +446,7 @@
       // Hotbar choice.
       for (let i = 1; i <= 9; i++) if (inp.took('key:' + i)) this.slot = i - 1;
       if (inp.wheel && (inp.locked || inp.touch || inp.keys.shift)) { this.slot = ((this.slot + inp.wheel) % 9 + 9) % 9; inp.wheel = 0; }
-      if (inp.took('key:q') || inp.took('shape')) { if (this.slot === 3) this.shapeIdx = (this.shapeIdx + 1) % BB.PLACE_SHAPES.length; this.slot = 3; }
+      if (inp.took('key:q') || inp.took('shape')) { if (this.slot === 3) this.shapeIdx = BB.nextShape(this.shapeIdx, this.myInv()); this.slot = 3; }
       if (inp.took('next')) this.slot = (this.slot + 1) % 9;
       if (this.slot !== this.slotBefore || this.shapeIdx !== this.shapeBefore) {
         if (this.slotBefore !== undefined) BB.audio.play(this.shapeIdx !== this.shapeBefore ? 'shape' : 'select');
@@ -496,7 +510,8 @@
             if (now >= this.nextSwing) { this.nextSwing = now + 400; BB.audio.play('clunk'); }
           }
           else if (!this.pending.has(k) || now - this.pending.get(k) > 1500) {
-            if (this.mineT !== k) { this.mineT = k; this.mineP = 0; }
+            const same = k + ':' + target.id;   // the same block, and still the same kind of block
+            if (this.mineT !== same) { this.mineT = same; this.mineP = 0; if (def.tough) this.request('dig', target.x, target.y, target.z); }
             const time = def.mine[held === 'pickaxe' ? 1 : 0];
             this.mineP += dt / time;
             if (Math.floor(this.mineP * 5) !== Math.floor((this.mineP - dt / time) * 5)) BB.audio.play('tick', 1, target.id);

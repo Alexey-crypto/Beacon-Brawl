@@ -107,6 +107,12 @@ BB.CONFIG = {
   BEACON_DAMAGE: { hand: 1, sword: 2, pickaxe: 4, push: 1 },
   BEACON_SHIELD_HP: 40,
   BEACON_SHIELD_S: 120,
+  // Beacon upgrades (bought with Lumite). They work until your Beacon breaks.
+  UPGRADES: {
+    heal:  { color: '#5adf7a', range: 9, delayS: 2, everyS: 0.6 },   // near your Beacon you heal faster and sooner
+    alarm: { color: '#ff8a5a', range: 16, againS: 10 },              // warns you when somebody comes this close
+    grow:  { color: '#ffd24a', speed: 2 },                           // trees and ores on your island grow back this much faster
+  },
 
   // ---- Armor (index = tier). protect = share of damage blocked ------------
   ARMOR: [
@@ -127,6 +133,9 @@ BB.CONFIG = {
     { id: 'capsule', group: 'Blocks', name: 'Capsule blocks', desc: '4 oval blocks',             cost: { wood: 4 }, give: { block: 'capsule', n: 4 } },
     { id: 'ramp',    group: 'Blocks', name: 'Ramps',          desc: '4 ramps, walk straight up', cost: { wood: 4 }, give: { block: 'ramp', n: 4 } },
     { id: 'half',    group: 'Blocks', name: 'Half blocks',    desc: '8 half-height blocks',      cost: { wood: 3 }, give: { block: 'half', n: 8 } },
+    { id: 'copperB', group: 'Strong blocks', name: 'Copper blocks',  desc: '4 blocks, 2x as tough as cubes',  cost: { cu: 3 }, give: { block: 'copper', n: 4 } },
+    { id: 'silverB', group: 'Strong blocks', name: 'Silver blocks',  desc: '4 blocks, 5x as tough as cubes',  cost: { ag: 4 }, give: { block: 'silver', n: 4 } },
+    { id: 'crystalB', group: 'Strong blocks', name: 'Crystal blocks', desc: '2 blocks, 10x as tough as cubes', cost: { cr: 2 }, give: { block: 'crystal', n: 2 } },
     { id: 'sword',   group: 'Tools',  name: 'Sword',          desc: 'Hits players much harder',  cost: { cu: 6 },   give: { tool: 'sword' } },
     { id: 'pickaxe', group: 'Tools',  name: 'Pickaxe',        desc: 'Mines faster, hurts Beacons', cost: { wood: 10 }, give: { tool: 'pickaxe' } },
     { id: 'push',    group: 'Tools',  name: 'Push tool',      desc: 'Shoves players off the edge', cost: { ag: 4 }, give: { tool: 'push' } },
@@ -136,6 +145,10 @@ BB.CONFIG = {
     { id: 'armor4',  group: 'Armor',  name: 'Crystal armor',  desc: 'Blocks 58% of damage',      cost: { cr: 4 },   give: { armor: 4 } },
     { id: 'armor5',  group: 'Armor',  name: 'Lumite armor',   desc: 'Blocks 70% of damage',      cost: { lum: 3 },  give: { armor: 5 } },
     { id: 'shield',  group: 'Beacon', name: 'Beacon shield',  desc: '+40 Beacon protection for 2 minutes', cost: { au: 4 }, give: { shield: true } },
+    { id: 'repair',  group: 'Beacon', name: 'Beacon repair',  desc: '+20 Beacon health, before the Beacons fade', cost: { lum: 1 }, give: { repair: 20 } },
+    { id: 'heal',    group: 'Beacon', name: 'Healing light',  desc: 'You heal much faster near your Beacon', cost: { lum: 2 }, give: { up: 'heal' } },
+    { id: 'alarm',   group: 'Beacon', name: 'Alarm light',    desc: 'Warns you when someone comes near your Beacon', cost: { lum: 2 }, give: { up: 'alarm' } },
+    { id: 'grow',    group: 'Beacon', name: 'Growth light',   desc: 'Trees and ores on your island grow back 2x faster', cost: { lum: 3 }, give: { up: 'grow' } },
   ],
   SHOP_RANGE: 4,               // how close to your counter you must stand to shop
 
@@ -289,6 +302,7 @@ BB.store = {
     CUBE: 23, ROUND: 24, CAPSULE: 25, RAMP_N: 26, RAMP_E: 27, RAMP_S: 28, RAMP_W: 29, HALF: 30,
     WATER: 31, PK0: 32, PK1: 33, PK2: 34, PK3: 35, PK4: 36, CORE: 37, BARRIER: 38,
     VSTONE: 39, VBRICK: 40, TENT: 41, GEODE: 42, FIREPIT: 43, DUSKLEAF: 44,
+    CUBLOCK: 45, AGBLOCK: 46, CRBLOCK: 47,
   };
 
   // mine: [seconds by hand, seconds with a pickaxe]. null = cannot be broken.
@@ -330,6 +344,11 @@ BB.store = {
   def(B.RAMP_S,     { name: 'Ramp', tex: 'p_ramp', shape: 'ramp', rise: [0, 1], mine: [0.9, 0.5], kind: 'player', place: 'ramp' });
   def(B.RAMP_W,     { name: 'Ramp', tex: 'p_ramp', shape: 'ramp', rise: [-1, 0], mine: [0.9, 0.5], kind: 'player', place: 'ramp' });
   def(B.HALF,       { name: 'Half block', tex: 'p_half', shape: 'half', mine: [0.6, 0.4], kind: 'player', place: 'half' });
+  // Tougher blocks for protecting your Beacon. Each one takes longer to break.
+  // tough: the host checks that somebody really worked on it long enough.
+  def(B.CUBLOCK,    { name: 'Copper block', tex: 'p_copper', mine: [2.5, 1.2], kind: 'player', tough: true, place: 'copper' });
+  def(B.AGBLOCK,    { name: 'Silver block', tex: 'p_silver', mine: [5, 2.5], kind: 'player', tough: true, place: 'silver' });
+  def(B.CRBLOCK,    { name: 'Crystal block', tex: 'p_crystal', mine: [10, 5], kind: 'player', tough: true, place: 'crystal' });
   def(B.WATER,      { name: 'Water', tex: 'water', solid: false, transparent: true });
   def(B.PK0,        { name: 'Parkour block', tex: 'pk0' });
   def(B.PK1,        { name: 'Parkour block', tex: 'pk1' });
@@ -357,7 +376,17 @@ BB.store = {
     { id: 'capsule', name: 'Capsule', block: B.CAPSULE },
     { id: 'ramp', name: 'Ramp', block: B.RAMP_S },
     { id: 'half', name: 'Half', block: B.HALF },
+    { id: 'copper', name: 'Copper', block: B.CUBLOCK },
+    { id: 'silver', name: 'Silver', block: B.AGBLOCK },
+    { id: 'crystal', name: 'Crystal', block: B.CRBLOCK },
   ];
+  // The next shape after shape number i. It skips the ones you have none of
+  // (inv = your items), unless you have no blocks at all.
+  BB.nextShape = function (i, inv) {
+    const S = BB.PLACE_SHAPES, n = S.length, some = inv && S.some(s => inv.blocks[s.id] > 0);
+    for (let k = 1; k <= n; k++) { const j = (i + k) % n; if (!some || inv.blocks[S[j].id] > 0) return j; }
+    return i;
+  };
   // Pick the ramp that rises in the direction (dx, dz).
   BB.rampFor = (dx, dz) => Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? B.RAMP_E : B.RAMP_W) : (dz > 0 ? B.RAMP_S : B.RAMP_N);
 
@@ -502,6 +531,16 @@ BB.store = {
     return hash(x, y, 1500) < 0.12 ? mul(c, 0.94) : c;
   };
 
+  // Tough blocks: metal plates with a rim and a bolt in every corner.
+  const plate = (hex, darkHex) => (x, y) => {
+    const c = rgb(hex), d = rgb(darkHex), e = Math.min(x, y, 15 - x, 15 - y);
+    if (e === 0) return x === 0 || y === 0 ? mix(c, [255, 255, 255], 0.4) : d;
+    if (e === 2) return d;
+    const bolt = (a, b) => Math.abs(x - a) + Math.abs(y - b) < 2;
+    if (bolt(4, 4) || bolt(11, 4) || bolt(4, 11) || bolt(11, 11)) return mix(c, [255, 255, 255], 0.55);
+    return mul(c, 0.86 + noise2(x, y, 2, 8, 2500) * 0.2);                 // brushed metal
+  };
+
   const P = {
     grass_top: grassAt,
     grass_side: (x, y) => {
@@ -577,6 +616,14 @@ BB.store = {
     p_capsule: framed(0xd8c4ff, 0x9a7ad8),
     p_ramp: (x, y) => (y & 3) === 0 ? rgb(0x5ab88a) : rgb(0xa8f0cc),
     p_half: framed(0xa8dcff, 0x5a9ad0),
+    p_copper: plate(0xe07c3c, 0x8a4218), p_silver: plate(0xc8d0dc, 0x747e90),
+    p_crystal: (x, y) => {
+      const e = Math.min(x, y, 15 - x, 15 - y);
+      if (e === 0) return glow(rgb(0xe6d0ff));                            // bright rim
+      const a = Math.abs(x - 7.5) + Math.abs(y - 7.5);                    // a cut gem: rings of facets
+      if (Math.abs(a - 6) < 0.6 || x === y || x === 15 - y) return glow(rgb(0xb98aff));
+      return a < 6 ? rgb(0x8a5ad8) : rgb(0x6a40b4);
+    },
     water: (x, y) => {
       const v = noise2(x, y, 4, 4, 1900);
       const c = v > 0.7 ? rgb(0x9ad4ff) : v > 0.45 ? rgb(0x4a9aee) : rgb(0x3a84dc);
@@ -2117,17 +2164,27 @@ BB.Sky = class {
       this.shield.visible = false;
       g.add(this.shield);
       this.hp = 1; this.broken = false; this.t = Math.random() * 10;
+      this.orbs = [];
+    }
+    // One small colored light circles the Beacon for every upgrade it has.
+    setUpgrades(up) {
+      for (const o of this.orbs) { this.group.remove(o); o.geometry.dispose(); o.material.dispose(); }
+      this.orbs = Object.keys(BB.CONFIG.UPGRADES).filter(k => up[k]).map(k => {
+        const o = new THREE.Mesh(new THREE.OctahedronGeometry(0.22), new THREE.MeshBasicMaterial({ color: BB.CONFIG.UPGRADES[k].color }));
+        o.visible = !this.broken; this.group.add(o); return o;
+      });
     }
     set(hpFrac, shield, broken) {
       this.hp = hpFrac; this.broken = broken;
       this.shield.visible = shield > 0 && !broken;
-      if (broken) { this.coreMat.color.setHex(0x2a2838); this.beam.visible = false; this.light.intensity = 0; }
+      if (broken) { this.coreMat.color.setHex(0x2a2838); this.beam.visible = false; this.light.intensity = 0; for (const o of this.orbs) o.visible = false; }
     }
     update(dt) {
       this.t += dt;
       if (this.broken) return;
       this.core.rotation.y += dt * 0.8;
       this.core.position.y = Math.sin(this.t * 2) * 0.08;
+      this.orbs.forEach((o, i) => { const a = this.t * 1.4 + i * Math.PI * 2 / this.orbs.length; o.position.set(Math.cos(a) * 1.5, 0.9 + Math.sin(this.t * 2 + i) * 0.15, Math.sin(a) * 1.5); o.rotation.y = a; });
       // A damaged Beacon flickers.
       const flick = this.hp < 0.5 ? (Math.sin(this.t * 23) > (this.hp * 2 - 0.6) ? 0.35 : 1) : 1;
       this.beamMat.userData.base = flick;
@@ -2376,6 +2433,10 @@ BB.Input = class {
     // On-screen buttons (data-act="jump" etc.).
     document.querySelectorAll('[data-act]').forEach(b => {
       const act = b.dataset.act;
+      // The button already works when the finger goes down. Without this line the
+      // phone sends a second "click" when the finger lifts, and that one would
+      // land in the shop that just opened and buy whatever is under the finger.
+      b.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
       b.addEventListener('pointerdown', e => {
         e.preventDefault(); e.stopPropagation();
         if (act === 'mine') this.mining = true; else if (act === 'jump') { this.keys[' '] = true; this.pressed.add('jump'); } else if (act === 'crouch') { this.crouchToggle = !this.crouchToggle; b.classList.toggle('on', this.crouchToggle); } else if (act === 'sprint') { this.sprintToggle = !this.sprintToggle; b.classList.toggle('on', this.sprintToggle); } else this.pressed.add(act);
@@ -2547,7 +2608,8 @@ BB.LocalPlayer = class {
     // each moment, like a real body that needs time to start and stop.
     const push = (rate) => {
       const ex = wantX - this.vel.x, ez = wantZ - this.vel.z, e = Math.hypot(ex, ez), step = rate * dt;
-      if (e <= step) { this.vel.x = wantX; this.vel.z = wantZ; } else { this.vel.x += ex / e * step; this.vel.z += ez / e * step; }
+      // !e = already at that speed (this also makes sure we never divide by zero).
+      if (!e || e <= step) { this.vel.x = wantX; this.vel.z = wantZ; } else { this.vel.x += ex / e * step; this.vel.z += ez / e * step; }
     };
     if (this.inWater) {
       push(C.WATER.accel);
@@ -2824,8 +2886,8 @@ BB.audio = {
     if (block === B.GRASS || block === B.LEAVES || block === B.DUSKLEAF) return 'soft';
     if (block === B.SAND || block === B.DIRT) return 'sand';
     if (block === B.PLANKS || block === B.LOG || block === B.COUNTER || block === B.TENT) return 'wood';
-    if (block === B.GLASS || block === B.LIGHT || block === B.GEODE || block === B.LUM || block === B.CR) return 'glass';
-    if (block === B.CU || block === B.AG || block === B.AU) return 'ore';
+    if (block === B.GLASS || block === B.LIGHT || block === B.GEODE || block === B.LUM || block === B.CR || block === B.CRBLOCK) return 'glass';
+    if (block === B.CU || block === B.AG || block === B.AU || block === B.CUBLOCK || block === B.AGBLOCK) return 'ore';
     if (block >= B.CUBE && block <= B.HALF) return 'built';
     return 'stone';
   },
@@ -2941,6 +3003,8 @@ BB.audio = {
       // -- Beacons --
       case 'beacon': return T(880, 0.15, 'triangle', 0.05, 440);
       case 'shield': T(990, 0.6, 'sine', 0.03, 1050); return T(1480, 0.6, 'sine', 0.02, 1560, 0.05);
+      case 'upgrade': return [440, 660, 880, 1320].forEach((f, i) => T(f, 0.45, 'sine', 0.035, f * 1.01, i * 0.09));
+      case 'alarm': return [0, 0.22, 0.44].forEach(d => { T(988, 0.1, 'triangle', 0.07, 740, d); });   // someone is near your Beacon
       case 'broken': return T(200, 0.9, 'sawtooth', 0.08, 40);
       // -- the match --
       case 'teleport': N(0.6, 0.06, 300, 3000, 'bandpass', 2); return T(200, 0.6, 'sine', 0.04, 1200);
@@ -3359,13 +3423,15 @@ BB.music = {
 //  ['ko', slot, bySlot, out, cause]    a player was knocked out (out=1: eliminated)
 //  ['spawn', slot]                     a player (re)spawned at home
 //  ['bcn', slot, hp, shield, broken, bySlot]   a Beacon changed
+//  ['up', slot, name]                  a Beacon got an upgrade ('heal', 'alarm' or 'grow')
+//  ['alarm', slot, bySlot]             somebody came near a Beacon that has the alarm
 //  ['st', slot, alive, out]            who is in the game (sent after a change of host)
 //  ['edge', r]                         the map crumbled: nothing is left further than r from the center
 //  ['start'] / ['win', slot] / ['cancel', reason] / ['host', peer]
 // =============================================================================
 (function () {
   const C = BB.CONFIG, B = BB.B;
-  const emptyInv = () => ({ wood: 0, cu: 0, ag: 0, au: 0, cr: 0, lum: 0, blocks: { cube: 0, round: 0, capsule: 0, ramp: 0, half: 0 }, sword: false, pickaxe: false, push: false });
+  const emptyInv = () => ({ wood: 0, cu: 0, ag: 0, au: 0, cr: 0, lum: 0, blocks: { cube: 0, round: 0, capsule: 0, ramp: 0, half: 0, copper: 0, silver: 0, crystal: 0 }, sword: false, pickaxe: false, push: false });
   BB.emptyInv = emptyInv;
 
   BB.Host = class {
@@ -3387,10 +3453,10 @@ BB.music = {
       this.players = info.players.map(p => ({
         peer: p.peer, name: p.name, slot: p.slot,
         hp: C.MAX_HP, armor: 0, inv: emptyInv(), alive: false, out: false, respawnAt: 0,
-        lastHitBy: -1, lastHitAt: 0, lastDamageAt: 0, lastRegen: 0, nextHit: 0, nextMine: 0,
+        lastHitBy: -1, lastHitAt: 0, lastDamageAt: 0, lastRegen: 0, nextHit: 0, nextMine: 0, dig: null,
         pos: null, held: 'hand', present: false, ready: false, goneSince: 0, lastReq: 0,
       }));
-      this.beacons = this.map.islands.map(() => ({ hp: C.BEACON_HP, shield: 0, shieldUntil: 0, broken: false }));
+      this.beacons = this.map.islands.map(() => ({ hp: C.BEACON_HP, shield: 0, shieldUntil: 0, broken: false, up: {}, near: new Set(), alarmAt: 0 }));
       this.seq = 1; this.logStart = 1; this.log = []; this.out = []; this.lastFlush = 0;
       this.respawns = new Map();   // cell key -> { x, y, z, id, at }
       this.bridges = [];           // { cells: [[x,y,z]...], at }
@@ -3422,7 +3488,7 @@ BB.music = {
         Object.assign(p, { hp: s.hp, armor: s.armor, inv: JSON.parse(JSON.stringify(s.inv)), alive: s.alive, out: s.out });
         if (!p.alive && !p.out) p.respawnAt = now + C.RESPAWN_DELAY_S * 1000;
       }
-      mc.beacons.forEach((b, i) => Object.assign(this.beacons[i], { hp: b.hp, shield: b.shield, broken: b.broken, shieldUntil: b.shield ? now + C.BEACON_SHIELD_S * 1000 : 0 }));
+      mc.beacons.forEach((b, i) => Object.assign(this.beacons[i], { hp: b.hp, shield: b.shield, broken: b.broken, up: { ...b.up }, shieldUntil: b.shield ? now + C.BEACON_SHIELD_S * 1000 : 0 }));
       // Anything missing that should grow back gets a fresh timer.
       for (const [k, id] of this.origin) {
         const [x, y, z] = k.split(',').map(Number);
@@ -3442,7 +3508,7 @@ BB.music = {
       // Tell everyone how things stand now, in case somebody missed the last
       // messages of the old host: players, Beacons and every changed block.
       for (const p of this.players) { this.push(['st', p.slot, p.alive ? 1 : 0, p.out ? 1 : 0]); this.push(['hp', p.slot, p.hp]); this.pushInv(p); }
-      this.beacons.forEach((b, slot) => this.push(['bcn', slot, b.hp, b.shield, b.broken ? 1 : 0, -1]));
+      this.beacons.forEach((b, slot) => { this.push(['bcn', slot, b.hp, b.shield, b.broken ? 1 : 0, -1]); for (const u in b.up) this.push(['up', slot, u]); });
       if (this.edge < Infinity) { this.push(['edge', this.edge]); BB.crumble(fresh, this.edge); }   // one message instead of thousands of blocks
       fresh.forEach((x, y, z, id) => { const now = this.world.get(x, y, z); if (now !== id) this.push(['b', x, y, z, now]); });
       this.world.forEach((x, y, z, id) => { if (!fresh.get(x, y, z)) this.push(['b', x, y, z, id]); });
@@ -3523,6 +3589,7 @@ BB.music = {
       if (!p.alive) return;
       const n = (v) => Math.round(Number(v)) || 0;
       if (type === 'mine') return this.mine(p, n(a[0]), n(a[1]), n(a[2]));
+      if (type === 'dig') { p.dig = { x: n(a[0]), y: n(a[1]), z: n(a[2]), at: Date.now() }; return; }   // starts breaking a tough block
       if (type === 'place') return this.place(p, n(a[0]), n(a[1]), n(a[2]), n(a[3]));
       if (type === 'hitp') return this.hitPlayer(p, n(a[0]));
       if (type === 'buy') return this.buy(p, String(a[0]));
@@ -3556,6 +3623,13 @@ BB.music = {
       if (id === B.CORE) { const slot = this.coreSlot.get(BB.util.key(x, y, z)); if (slot !== undefined) this.hitBeacon(p, slot); return; }
       if (!d.mine) return;
       if (d.kind === 'terrain' && !C.TERRAIN_BREAKABLE) return;
+      // Tough blocks: did this player start on exactly this block long enough ago?
+      // A little is forgiven, because messages arrive unevenly.
+      if (d.tough) {
+        const g = p.dig, need = d.mine[p.inv.pickaxe ? 1 : 0] * 800 - 300;
+        if (!g || g.x !== x || g.y !== y || g.z !== z || now - g.at < need) return;
+        p.dig = null;
+      }
       this.world.set(x, y, z, 0);
       this.push(['b', x, y, z, 0]);
       if (d.drop) { p.inv[d.drop]++; this.pushInv(p); }
@@ -3567,8 +3641,16 @@ BB.music = {
     scheduleRespawn(x, y, z, id) {
       const kind = BB.BLOCKS[id].respawn;
       const s = kind === 'wood' ? C.WOOD_RESPAWN_S : kind === 'lumite' ? C.LUMITE_RESPAWN_S : C.ORE_RESPAWN_S;
-      this.respawns.set(BB.util.key(x, y, z), { x, y, z, id, at: Date.now() + s * 1000 });
+      // The growth light of a Beacon makes its island grow back faster.
+      const isl = this.map.islands.find(i => Math.hypot(x - i.cx, z - i.cz) <= i.R + 3);
+      const faster = isl && this.has(isl.slot, 'grow') ? C.UPGRADES.grow.speed : 1;
+      this.respawns.set(BB.util.key(x, y, z), { x, y, z, id, at: Date.now() + s * 1000 / faster });
     }
+
+    // Does this Beacon have an upgrade that works right now?
+    has(slot, name) { const b = this.beacons[slot]; return !b.broken && !!b.up[name]; }
+    // Is this player within so many blocks of a Beacon?
+    nearBeacon(p, slot, range) { const c = this.map.islands[slot].beacon; return !!p.pos && Math.hypot(p.pos[0] - c[0] - 0.5, p.pos[1] - c[1], p.pos[2] - c[2] - 0.5) <= range; }
 
     // Anti-stuck rule: is any player standing in or touching this cell?
     occupied(x, y, z, margin = 0.1) {
@@ -3636,12 +3718,16 @@ BB.music = {
       const g = item.give, b = this.beacons[p.slot];
       if (g.tool && p.inv[g.tool]) return;                 // already owned
       if (g.armor && p.armor >= g.armor) return;           // already as good
-      if (g.shield && b.broken) return;                    // nothing to protect
+      if ((g.shield || g.up || g.repair) && b.broken) return;   // nothing to protect
+      if (g.up && b.up[g.up]) return;                      // already owned
+      if (g.repair && (b.hp >= C.BEACON_HP || this.faded)) return;   // not needed, or too late
       for (const [res, n] of Object.entries(item.cost)) p.inv[res] -= n;
       if (g.block) p.inv.blocks[g.block] += g.n;
       if (g.tool) p.inv[g.tool] = true;
       if (g.armor) p.armor = g.armor;
       if (g.shield) { b.shield = C.BEACON_SHIELD_HP; b.shieldUntil = Date.now() + C.BEACON_SHIELD_S * 1000; this.push(['bcn', p.slot, b.hp, b.shield, 0, -1]); }
+      if (g.up) { b.up[g.up] = true; this.push(['up', p.slot, g.up]); }
+      if (g.repair) { b.hp = Math.min(C.BEACON_HP, b.hp + g.repair); this.push(['bcn', p.slot, b.hp, b.shield, 0, -1]); }
       this.pushInv(p);
     }
 
@@ -3698,6 +3784,10 @@ BB.music = {
     // The most health wins, equal health is a draw. (Not "who falls last":
     // a slow computer or connection would decide that.)
     finish() {
+      // Somebody's connection just dropped? Wait a few seconds: they come back, or they count as left.
+      const who = f => this.players[f.slot];
+      if (this.finalists.some(f => who(f).goneSince && !who(f).left)) return;
+      this.finalists = this.finalists.filter(f => !who(f).left);
       const [first, second] = this.finalists.sort((a, b) => b.hp - a.hp);
       this.over = true; this.push(['win', first && (!second || first.hp > second.hp) ? first.slot : -1]);
     }
@@ -3715,7 +3805,7 @@ BB.music = {
         this.faded += lost;
         this.beacons.forEach((b, slot) => {
           if (b.broken) return;
-          b.hp = Math.max(0, b.hp - lost);
+          b.hp = this.faded >= C.BEACON_HP ? 0 : Math.max(0, b.hp - lost);
           if (b.hp <= 0) { b.broken = true; b.shield = 0; }
           this.push(['bcn', slot, b.hp, b.shield, b.broken ? 1 : 0, -2]);   // -2 = it faded, nobody hit it
         });
@@ -3724,8 +3814,8 @@ BB.music = {
       const edge = BB.endgame(s, this.map).edge;
       if (edge < this.edge) {
         this.edge = edge;
-        if (edge < 0) {   // nothing is left to stand on: who made it this far? (not those already falling, or gone)
-          this.finalists = this.players.filter(p => p.alive && !p.goneSince && p.pos && p.pos[1] > -12).map(p => ({ slot: p.slot, hp: p.hp }));
+        if (edge < 0) {   // nothing is left to stand on: who made it this far? (not those already falling)
+          this.finalists = this.players.filter(p => p.alive && p.pos && p.pos[1] > -12).map(p => ({ slot: p.slot, hp: p.hp }));
           this.decideAt = now + C.ENDGAME.END_WAIT_S * 1000;
         }
         BB.crumble(this.world, edge);
@@ -3755,13 +3845,25 @@ BB.music = {
       if (this.over) { this.flush(); return; }
       for (const p of this.players) {
         // Players who closed the game are out.
-        if (!p.present && !p.out) { if (!p.goneSince) p.goneSince = now; else if (now - p.goneSince > 6000) { p.out = true; p.alive = false; this.push(['ko', p.slot, -1, 1, 'left']); this.checkWin(); } }
+        if (!p.present && !p.out) { if (!p.goneSince) p.goneSince = now; else if (now - p.goneSince > 6000) { p.out = true; p.alive = false; p.left = true; this.push(['ko', p.slot, -1, 1, 'left']); this.checkWin(); } }
         else p.goneSince = 0;
         if (!p.alive && !p.out && p.respawnAt && now >= p.respawnAt) this.spawn(p);
-        if (p.alive && p.hp < C.MAX_HP && now - p.lastDamageAt > C.REGEN_DELAY_S * 1000 && now - p.lastRegen > C.REGEN_EVERY_S * 1000) {
+        // Health comes back by itself, and faster near a Beacon with the healing light.
+        const U = C.UPGRADES.heal, glow = p.alive && p.hp < C.MAX_HP && this.has(p.slot, 'heal') && this.nearBeacon(p, p.slot, U.range);
+        if (p.alive && p.hp < C.MAX_HP && now - p.lastDamageAt > (glow ? U.delayS : C.REGEN_DELAY_S) * 1000 && now - p.lastRegen > (glow ? U.everyS : C.REGEN_EVERY_S) * 1000) {
           p.hp = Math.min(C.MAX_HP, p.hp + 1); p.lastRegen = now; this.push(['hp', p.slot, p.hp]);
         }
       }
+      // Alarm light: tell the owner when somebody comes near their Beacon.
+      this.beacons.forEach((b, slot) => {
+        if (!this.has(slot, 'alarm')) return;
+        for (const p of this.players) {
+          if (p.slot === slot) continue;
+          const inside = p.alive && this.nearBeacon(p, slot, C.UPGRADES.alarm.range);
+          if (inside && !b.near.has(p.slot) && now > b.alarmAt) { b.alarmAt = now + C.UPGRADES.alarm.againS * 1000; this.push(['alarm', slot, p.slot]); b.near.add(p.slot); }
+          else if (!inside) b.near.delete(p.slot);
+        }
+      });
       this.endgame(now);
       // Wood and ores grow back, but only when nobody stands in or touches the spot.
       for (const [k, r] of this.respawns) {
@@ -3863,7 +3965,7 @@ BB.music = {
 
       // What this screen knows about every player and Beacon (a mirror of the host).
       this.players = info.players.map(p => ({ ...p, hp: C.MAX_HP, armor: 0, inv: BB.emptyInv(), alive: false, out: false, av: null, target: null, flags: 0, held: 'hand' }));
-      this.beacons = this.map.islands.map(() => ({ hp: C.BEACON_HP, shield: 0, broken: false }));
+      this.beacons = this.map.islands.map(() => ({ hp: C.BEACON_HP, shield: 0, broken: false, up: {} }));
       this.beaconViews = this.map.islands.map(isl => new BB.BeaconView(this.scene, this.sky, isl.beacon, BB.TEAMS[isl.slot].color));
       // Middle island glow (Lumite).
       // Fireflies over every island at night.
@@ -4077,12 +4179,26 @@ BB.music = {
             else BB.hud.feed(team(s).name + ' Beacon was broken' + (by >= 0 ? ' by ' + nameOf(by) : '') + '!', team(s).css);
             BB.audio.play('broken');
             if (s === me) BB.hud.banner(by === -2 ? 'Your Beacon faded out!' : 'Your Beacon is broken!', 'No more respawns. Stay on your feet.', 3500);
-            if (s === me && this.shopOpen) BB.hud.renderShop(this);   // no more shields for sale
           } else if (by >= 0 && s === me) { BB.hud.alertBeacon(); BB.audio.play('beacon'); }
           else if (by >= 0 && by === me) BB.audio.play('beacon');
           BB.hud.updateBeacons(this);
+          if (s === me && this.shopOpen) BB.hud.renderShop(this);
           break;
         }
+        case 'up': {   // a Beacon got an upgrade
+          const b = this.beacons[ev[1]]; if (!b || !C.UPGRADES[ev[2]] || b.up[ev[2]]) break;
+          b.up[ev[2]] = true;
+          this.beaconViews[ev[1]].setUpgrades(b.up);
+          BB.audio.play('upgrade', ev[1] === me ? 1 : 0.4);
+          if (ev[1] !== me) BB.hud.feed(team(ev[1]).name + ' upgraded their Beacon', team(ev[1]).css);
+          BB.hud.updateBeacons(this);
+          if (ev[1] === me && this.shopOpen) BB.hud.renderShop(this);
+          break;
+        }
+        case 'alarm':   // only the owner hears it
+          if (ev[1] !== me) break;
+          BB.hud.toast('Alarm: ' + nameOf(ev[2]) + ' is near your Beacon!'); BB.hud.alertBeacon(); BB.audio.play('alarm');
+          break;
         case 'start':
           this.started = true; this.startedAt = performance.now();
           BB.hud.banner('Go!', this.info.practice ? 'Practice alone: mine, build, shop and cross to the other islands.' : this.info.mode === 'duels' ? 'Break the other Beacon, then knock the other player out.' : 'Break the other Beacons. Last one standing wins.', this.info.practice ? 3500 : 2200);
@@ -4219,7 +4335,7 @@ BB.music = {
       // Hotbar choice.
       for (let i = 1; i <= 9; i++) if (inp.took('key:' + i)) this.slot = i - 1;
       if (inp.wheel && (inp.locked || inp.touch || inp.keys.shift)) { this.slot = ((this.slot + inp.wheel) % 9 + 9) % 9; inp.wheel = 0; }
-      if (inp.took('key:q') || inp.took('shape')) { if (this.slot === 3) this.shapeIdx = (this.shapeIdx + 1) % BB.PLACE_SHAPES.length; this.slot = 3; }
+      if (inp.took('key:q') || inp.took('shape')) { if (this.slot === 3) this.shapeIdx = BB.nextShape(this.shapeIdx, this.myInv()); this.slot = 3; }
       if (inp.took('next')) this.slot = (this.slot + 1) % 9;
       if (this.slot !== this.slotBefore || this.shapeIdx !== this.shapeBefore) {
         if (this.slotBefore !== undefined) BB.audio.play(this.shapeIdx !== this.shapeBefore ? 'shape' : 'select');
@@ -4283,7 +4399,8 @@ BB.music = {
             if (now >= this.nextSwing) { this.nextSwing = now + 400; BB.audio.play('clunk'); }
           }
           else if (!this.pending.has(k) || now - this.pending.get(k) > 1500) {
-            if (this.mineT !== k) { this.mineT = k; this.mineP = 0; }
+            const same = k + ':' + target.id;   // the same block, and still the same kind of block
+            if (this.mineT !== same) { this.mineT = same; this.mineP = 0; if (def.tough) this.request('dig', target.x, target.y, target.z); }
             const time = def.mine[held === 'pickaxe' ? 1 : 0];
             this.mineP += dt / time;
             if (Math.floor(this.mineP * 5) !== Math.floor((this.mineP - dt / time) * 5)) BB.audio.play('tick', 1, target.id);
@@ -4765,7 +4882,7 @@ BB.music = {
     buildHotbar(m) {
       const hb = $('hotbar');
       hb.innerHTML = BB.HOTBAR.map((h, i) => `<button class="slot" data-i="${i}"><span class="k">${i + 1}</span><span class="ic" id="ic${i}"></span><span class="n" id="n${i}"></span></button>`).join('');
-      hb.querySelectorAll('.slot').forEach(b => b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); m.slot = +b.dataset.i; if (m.slot === 3 && b.classList.contains('on')) m.shapeIdx = (m.shapeIdx + 1) % BB.PLACE_SHAPES.length; }));
+      hb.querySelectorAll('.slot').forEach(b => b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); m.slot = +b.dataset.i; if (m.slot === 3 && b.classList.contains('on')) m.shapeIdx = BB.nextShape(m.shapeIdx, m.myInv()); }));
     },
     updateInventory(m) {
       const inv = m.myInv(); if (!inv) return;
@@ -4799,7 +4916,7 @@ BB.music = {
         return `<div class="bcn${p.out ? ' out' : ''}${p.slot === m.mySlot ? ' me' : ''}" style="--t:${T.css}">
           <div class="bn"><i></i>${esc(p.name)}${p.slot === m.mySlot ? ' (you)' : ''}</div>
           <div class="bar"><div style="width:${pct}%"></div>${b.shield > 0 ? '<span class="sh">+' + Math.ceil(b.shield) + '</span>' : ''}</div>
-          <div class="bs">${state}</div></div>`;
+          <div class="bs">${state}${b.broken ? '' : Object.keys(b.up).map(u => `<i class="up" style="background:${C.UPGRADES[u].color}"></i>`).join('')}</div></div>`;
       }).join('');
     },
     alertBeacon() { const el = document.querySelector('.bcn.me'); if (el) { el.classList.remove('alert'); void el.offsetWidth; el.classList.add('alert'); } },
@@ -4814,7 +4931,7 @@ BB.music = {
         const h = BB.HOTBAR[m.slot];
         if (h === 'block') tip = BB.PLACE_SHAPES[m.shapeIdx].name + (touch ? ' blocks · Place builds · Shape changes the shape' : ' blocks · right-click to place · Q to change shape');
         else if (POWER[h]) tip = inv[h] > 0 ? POWER[h] : 'Mine ' + { cu: 'Copper', ag: 'Silver', au: 'Gold', cr: 'Crystal' }[h] + ' ore to unlock this power';
-        else if (h === 'lum') tip = 'Lumite: from the middle island. Buys the best gear and light bridges';
+        else if (h === 'lum') tip = 'Lumite: from the middle island. Buys the best armor, Beacon upgrades and light bridges';
         else if (held === 'hand' && (h === 'sword' || h === 'pickaxe' || h === 'push')) tip = 'You do not own a ' + (h === 'push' ? 'push tool' : h) + ' yet. Buy one at your shop';
       }
       $('tip').textContent = tip;
@@ -4850,11 +4967,12 @@ BB.music = {
     renderShop(m) {
       const inv = m.myInv(), me = m.players[m.mySlot], b = m.beacons[m.mySlot];
       const groups = [...new Set(C.SHOP.map(i => i.group))];
+      const late = !!m.end && m.end.stage !== 'calm' && m.end.stage !== 'soon';   // the Beacons are fading
       $('shopBody').innerHTML = groups.map(g => `<h3>${g}</h3><div class="grid">` + C.SHOP.filter(i => i.group === g).map(item => {
         const cost = Object.entries(item.cost).map(([r, n]) => { const R = BB.RESOURCES.find(x => x.id === r); return `<span class="cost${(inv[r] || 0) < n ? ' short' : ''}"><i style="background:${R.css}"></i>${n} ${R.name}</span>`; }).join(' ');
-        const owned = (item.give.tool && inv[item.give.tool]) || (item.give.armor && me.armor >= item.give.armor) || (item.give.shield && b.broken);
+        const owned = (item.give.tool && inv[item.give.tool]) || (item.give.armor && me.armor >= item.give.armor) || ((item.give.shield || item.give.up || item.give.repair) && b.broken) || (item.give.up && b.up[item.give.up]) || (item.give.repair && (b.hp >= C.BEACON_HP || late));
         const afford = Object.entries(item.cost).every(([r, n]) => (inv[r] || 0) >= n);
-        return `<button class="item" data-id="${item.id}" ${owned || !afford ? 'disabled' : ''}><b>${item.name}</b><small>${item.desc}</small><span>${owned ? (item.give.shield ? 'Beacon broken' : 'Owned') : cost}</span></button>`;
+        return `<button class="item" data-id="${item.id}" ${owned || !afford ? 'disabled' : ''}><b>${item.name}</b><small>${item.desc}</small><span>${owned ? (item.group === 'Beacon' && b.broken ? 'Beacon broken' : item.give.repair ? (late ? 'Too late' : 'Full health') : 'Owned') : cost}</span></button>`;
       }).join('') + '</div>').join('');
       $('shopRes').innerHTML = BB.RESOURCES.map(r => `<span><i style="background:${r.css}"></i>${inv[r.id] || 0}</span>`).join('');
       $('shopBody').querySelectorAll('.item').forEach(el => el.onclick = () => { m.buy(el.dataset.id); BB.audio.play('click'); });
@@ -5274,7 +5392,9 @@ BB.music = {
       this.last = performance.now();
       const loop = (now) => {
         requestAnimationFrame(loop);
-        const dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
+        // Time since the last frame. The very first frame can carry a time from just before
+        // the game started, so it must never go below zero.
+        const dt = Math.max(0, Math.min(0.05, (now - this.last) / 1000)); this.last = now;
         try { this.current.update(dt); } catch (e) { console.error(e); }
         this.renderer.render(this.current.scene, this.camera);
       };

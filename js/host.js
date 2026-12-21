@@ -20,13 +20,15 @@
 //  ['ko', slot, bySlot, out, cause]    a player was knocked out (out=1: eliminated)
 //  ['spawn', slot]                     a player (re)spawned at home
 //  ['bcn', slot, hp, shield, broken, bySlot]   a Beacon changed
+//  ['up', slot, name]                  a Beacon got an upgrade ('heal', 'alarm' or 'grow')
+//  ['alarm', slot, bySlot]             somebody came near a Beacon that has the alarm
 //  ['st', slot, alive, out]            who is in the game (sent after a change of host)
 //  ['edge', r]                         the map crumbled: nothing is left further than r from the center
 //  ['start'] / ['win', slot] / ['cancel', reason] / ['host', peer]
 // =============================================================================
 (function () {
   const C = BB.CONFIG, B = BB.B;
-  const emptyInv = () => ({ wood: 0, cu: 0, ag: 0, au: 0, cr: 0, lum: 0, blocks: { cube: 0, round: 0, capsule: 0, ramp: 0, half: 0 }, sword: false, pickaxe: false, push: false });
+  const emptyInv = () => ({ wood: 0, cu: 0, ag: 0, au: 0, cr: 0, lum: 0, blocks: { cube: 0, round: 0, capsule: 0, ramp: 0, half: 0, copper: 0, silver: 0, crystal: 0 }, sword: false, pickaxe: false, push: false });
   BB.emptyInv = emptyInv;
 
   BB.Host = class {
@@ -48,10 +50,10 @@
       this.players = info.players.map(p => ({
         peer: p.peer, name: p.name, slot: p.slot,
         hp: C.MAX_HP, armor: 0, inv: emptyInv(), alive: false, out: false, respawnAt: 0,
-        lastHitBy: -1, lastHitAt: 0, lastDamageAt: 0, lastRegen: 0, nextHit: 0, nextMine: 0,
+        lastHitBy: -1, lastHitAt: 0, lastDamageAt: 0, lastRegen: 0, nextHit: 0, nextMine: 0, dig: null,
         pos: null, held: 'hand', present: false, ready: false, goneSince: 0, lastReq: 0,
       }));
-      this.beacons = this.map.islands.map(() => ({ hp: C.BEACON_HP, shield: 0, shieldUntil: 0, broken: false }));
+      this.beacons = this.map.islands.map(() => ({ hp: C.BEACON_HP, shield: 0, shieldUntil: 0, broken: false, up: {}, near: new Set(), alarmAt: 0 }));
       this.seq = 1; this.logStart = 1; this.log = []; this.out = []; this.lastFlush = 0;
       this.respawns = new Map();   // cell key -> { x, y, z, id, at }
       this.bridges = [];           // { cells: [[x,y,z]...], at }
@@ -83,7 +85,7 @@
         Object.assign(p, { hp: s.hp, armor: s.armor, inv: JSON.parse(JSON.stringify(s.inv)), alive: s.alive, out: s.out });
         if (!p.alive && !p.out) p.respawnAt = now + C.RESPAWN_DELAY_S * 1000;
       }
-      mc.beacons.forEach((b, i) => Object.assign(this.beacons[i], { hp: b.hp, shield: b.shield, broken: b.broken, shieldUntil: b.shield ? now + C.BEACON_SHIELD_S * 1000 : 0 }));
+      mc.beacons.forEach((b, i) => Object.assign(this.beacons[i], { hp: b.hp, shield: b.shield, broken: b.broken, up: { ...b.up }, shieldUntil: b.shield ? now + C.BEACON_SHIELD_S * 1000 : 0 }));
       // Anything missing that should grow back gets a fresh timer.
       for (const [k, id] of this.origin) {
         const [x, y, z] = k.split(',').map(Number);
@@ -103,7 +105,7 @@
       // Tell everyone how things stand now, in case somebody missed the last
       // messages of the old host: players, Beacons and every changed block.
       for (const p of this.players) { this.push(['st', p.slot, p.alive ? 1 : 0, p.out ? 1 : 0]); this.push(['hp', p.slot, p.hp]); this.pushInv(p); }
-      this.beacons.forEach((b, slot) => this.push(['bcn', slot, b.hp, b.shield, b.broken ? 1 : 0, -1]));
+      this.beacons.forEach((b, slot) => { this.push(['bcn', slot, b.hp, b.shield, b.broken ? 1 : 0, -1]); for (const u in b.up) this.push(['up', slot, u]); });
       if (this.edge < Infinity) { this.push(['edge', this.edge]); BB.crumble(fresh, this.edge); }   // one message instead of thousands of blocks
       fresh.forEach((x, y, z, id) => { const now = this.world.get(x, y, z); if (now !== id) this.push(['b', x, y, z, now]); });
       this.world.forEach((x, y, z, id) => { if (!fresh.get(x, y, z)) this.push(['b', x, y, z, id]); });
@@ -184,6 +186,7 @@
       if (!p.alive) return;
       const n = (v) => Math.round(Number(v)) || 0;
       if (type === 'mine') return this.mine(p, n(a[0]), n(a[1]), n(a[2]));
+      if (type === 'dig') { p.dig = { x: n(a[0]), y: n(a[1]), z: n(a[2]), at: Date.now() }; return; }   // starts breaking a tough block
       if (type === 'place') return this.place(p, n(a[0]), n(a[1]), n(a[2]), n(a[3]));
       if (type === 'hitp') return this.hitPlayer(p, n(a[0]));
       if (type === 'buy') return this.buy(p, String(a[0]));
@@ -217,6 +220,13 @@
       if (id === B.CORE) { const slot = this.coreSlot.get(BB.util.key(x, y, z)); if (slot !== undefined) this.hitBeacon(p, slot); return; }
       if (!d.mine) return;
       if (d.kind === 'terrain' && !C.TERRAIN_BREAKABLE) return;
+      // Tough blocks: did this player start on exactly this block long enough ago?
+      // A little is forgiven, because messages arrive unevenly.
+      if (d.tough) {
+        const g = p.dig, need = d.mine[p.inv.pickaxe ? 1 : 0] * 800 - 300;
+        if (!g || g.x !== x || g.y !== y || g.z !== z || now - g.at < need) return;
+        p.dig = null;
+      }
       this.world.set(x, y, z, 0);
       this.push(['b', x, y, z, 0]);
       if (d.drop) { p.inv[d.drop]++; this.pushInv(p); }
@@ -228,8 +238,16 @@
     scheduleRespawn(x, y, z, id) {
       const kind = BB.BLOCKS[id].respawn;
       const s = kind === 'wood' ? C.WOOD_RESPAWN_S : kind === 'lumite' ? C.LUMITE_RESPAWN_S : C.ORE_RESPAWN_S;
-      this.respawns.set(BB.util.key(x, y, z), { x, y, z, id, at: Date.now() + s * 1000 });
+      // The growth light of a Beacon makes its island grow back faster.
+      const isl = this.map.islands.find(i => Math.hypot(x - i.cx, z - i.cz) <= i.R + 3);
+      const faster = isl && this.has(isl.slot, 'grow') ? C.UPGRADES.grow.speed : 1;
+      this.respawns.set(BB.util.key(x, y, z), { x, y, z, id, at: Date.now() + s * 1000 / faster });
     }
+
+    // Does this Beacon have an upgrade that works right now?
+    has(slot, name) { const b = this.beacons[slot]; return !b.broken && !!b.up[name]; }
+    // Is this player within so many blocks of a Beacon?
+    nearBeacon(p, slot, range) { const c = this.map.islands[slot].beacon; return !!p.pos && Math.hypot(p.pos[0] - c[0] - 0.5, p.pos[1] - c[1], p.pos[2] - c[2] - 0.5) <= range; }
 
     // Anti-stuck rule: is any player standing in or touching this cell?
     occupied(x, y, z, margin = 0.1) {
@@ -297,12 +315,16 @@
       const g = item.give, b = this.beacons[p.slot];
       if (g.tool && p.inv[g.tool]) return;                 // already owned
       if (g.armor && p.armor >= g.armor) return;           // already as good
-      if (g.shield && b.broken) return;                    // nothing to protect
+      if ((g.shield || g.up || g.repair) && b.broken) return;   // nothing to protect
+      if (g.up && b.up[g.up]) return;                      // already owned
+      if (g.repair && (b.hp >= C.BEACON_HP || this.faded)) return;   // not needed, or too late
       for (const [res, n] of Object.entries(item.cost)) p.inv[res] -= n;
       if (g.block) p.inv.blocks[g.block] += g.n;
       if (g.tool) p.inv[g.tool] = true;
       if (g.armor) p.armor = g.armor;
       if (g.shield) { b.shield = C.BEACON_SHIELD_HP; b.shieldUntil = Date.now() + C.BEACON_SHIELD_S * 1000; this.push(['bcn', p.slot, b.hp, b.shield, 0, -1]); }
+      if (g.up) { b.up[g.up] = true; this.push(['up', p.slot, g.up]); }
+      if (g.repair) { b.hp = Math.min(C.BEACON_HP, b.hp + g.repair); this.push(['bcn', p.slot, b.hp, b.shield, 0, -1]); }
       this.pushInv(p);
     }
 
@@ -359,6 +381,10 @@
     // The most health wins, equal health is a draw. (Not "who falls last":
     // a slow computer or connection would decide that.)
     finish() {
+      // Somebody's connection just dropped? Wait a few seconds: they come back, or they count as left.
+      const who = f => this.players[f.slot];
+      if (this.finalists.some(f => who(f).goneSince && !who(f).left)) return;
+      this.finalists = this.finalists.filter(f => !who(f).left);
       const [first, second] = this.finalists.sort((a, b) => b.hp - a.hp);
       this.over = true; this.push(['win', first && (!second || first.hp > second.hp) ? first.slot : -1]);
     }
@@ -376,7 +402,7 @@
         this.faded += lost;
         this.beacons.forEach((b, slot) => {
           if (b.broken) return;
-          b.hp = Math.max(0, b.hp - lost);
+          b.hp = this.faded >= C.BEACON_HP ? 0 : Math.max(0, b.hp - lost);
           if (b.hp <= 0) { b.broken = true; b.shield = 0; }
           this.push(['bcn', slot, b.hp, b.shield, b.broken ? 1 : 0, -2]);   // -2 = it faded, nobody hit it
         });
@@ -385,8 +411,8 @@
       const edge = BB.endgame(s, this.map).edge;
       if (edge < this.edge) {
         this.edge = edge;
-        if (edge < 0) {   // nothing is left to stand on: who made it this far? (not those already falling, or gone)
-          this.finalists = this.players.filter(p => p.alive && !p.goneSince && p.pos && p.pos[1] > -12).map(p => ({ slot: p.slot, hp: p.hp }));
+        if (edge < 0) {   // nothing is left to stand on: who made it this far? (not those already falling)
+          this.finalists = this.players.filter(p => p.alive && p.pos && p.pos[1] > -12).map(p => ({ slot: p.slot, hp: p.hp }));
           this.decideAt = now + C.ENDGAME.END_WAIT_S * 1000;
         }
         BB.crumble(this.world, edge);
@@ -416,13 +442,25 @@
       if (this.over) { this.flush(); return; }
       for (const p of this.players) {
         // Players who closed the game are out.
-        if (!p.present && !p.out) { if (!p.goneSince) p.goneSince = now; else if (now - p.goneSince > 6000) { p.out = true; p.alive = false; this.push(['ko', p.slot, -1, 1, 'left']); this.checkWin(); } }
+        if (!p.present && !p.out) { if (!p.goneSince) p.goneSince = now; else if (now - p.goneSince > 6000) { p.out = true; p.alive = false; p.left = true; this.push(['ko', p.slot, -1, 1, 'left']); this.checkWin(); } }
         else p.goneSince = 0;
         if (!p.alive && !p.out && p.respawnAt && now >= p.respawnAt) this.spawn(p);
-        if (p.alive && p.hp < C.MAX_HP && now - p.lastDamageAt > C.REGEN_DELAY_S * 1000 && now - p.lastRegen > C.REGEN_EVERY_S * 1000) {
+        // Health comes back by itself, and faster near a Beacon with the healing light.
+        const U = C.UPGRADES.heal, glow = p.alive && p.hp < C.MAX_HP && this.has(p.slot, 'heal') && this.nearBeacon(p, p.slot, U.range);
+        if (p.alive && p.hp < C.MAX_HP && now - p.lastDamageAt > (glow ? U.delayS : C.REGEN_DELAY_S) * 1000 && now - p.lastRegen > (glow ? U.everyS : C.REGEN_EVERY_S) * 1000) {
           p.hp = Math.min(C.MAX_HP, p.hp + 1); p.lastRegen = now; this.push(['hp', p.slot, p.hp]);
         }
       }
+      // Alarm light: tell the owner when somebody comes near their Beacon.
+      this.beacons.forEach((b, slot) => {
+        if (!this.has(slot, 'alarm')) return;
+        for (const p of this.players) {
+          if (p.slot === slot) continue;
+          const inside = p.alive && this.nearBeacon(p, slot, C.UPGRADES.alarm.range);
+          if (inside && !b.near.has(p.slot) && now > b.alarmAt) { b.alarmAt = now + C.UPGRADES.alarm.againS * 1000; this.push(['alarm', slot, p.slot]); b.near.add(p.slot); }
+          else if (!inside) b.near.delete(p.slot);
+        }
+      });
       this.endgame(now);
       // Wood and ores grow back, but only when nobody stands in or touches the spot.
       for (const [k, r] of this.respawns) {

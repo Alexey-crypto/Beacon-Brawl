@@ -80,7 +80,7 @@
     buildHotbar(m) {
       const hb = $('hotbar');
       hb.innerHTML = BB.HOTBAR.map((h, i) => `<button class="slot" data-i="${i}"><span class="k">${i + 1}</span><span class="ic" id="ic${i}"></span><span class="n" id="n${i}"></span></button>`).join('');
-      hb.querySelectorAll('.slot').forEach(b => b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); m.slot = +b.dataset.i; if (m.slot === 3 && b.classList.contains('on')) m.shapeIdx = (m.shapeIdx + 1) % BB.PLACE_SHAPES.length; }));
+      hb.querySelectorAll('.slot').forEach(b => b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); m.slot = +b.dataset.i; if (m.slot === 3 && b.classList.contains('on')) m.shapeIdx = BB.nextShape(m.shapeIdx, m.myInv()); }));
     },
     updateInventory(m) {
       const inv = m.myInv(); if (!inv) return;
@@ -114,7 +114,7 @@
         return `<div class="bcn${p.out ? ' out' : ''}${p.slot === m.mySlot ? ' me' : ''}" style="--t:${T.css}">
           <div class="bn"><i></i>${esc(p.name)}${p.slot === m.mySlot ? ' (you)' : ''}</div>
           <div class="bar"><div style="width:${pct}%"></div>${b.shield > 0 ? '<span class="sh">+' + Math.ceil(b.shield) + '</span>' : ''}</div>
-          <div class="bs">${state}</div></div>`;
+          <div class="bs">${state}${b.broken ? '' : Object.keys(b.up).map(u => `<i class="up" style="background:${C.UPGRADES[u].color}"></i>`).join('')}</div></div>`;
       }).join('');
     },
     alertBeacon() { const el = document.querySelector('.bcn.me'); if (el) { el.classList.remove('alert'); void el.offsetWidth; el.classList.add('alert'); } },
@@ -129,7 +129,7 @@
         const h = BB.HOTBAR[m.slot];
         if (h === 'block') tip = BB.PLACE_SHAPES[m.shapeIdx].name + (touch ? ' blocks · Place builds · Shape changes the shape' : ' blocks · right-click to place · Q to change shape');
         else if (POWER[h]) tip = inv[h] > 0 ? POWER[h] : 'Mine ' + { cu: 'Copper', ag: 'Silver', au: 'Gold', cr: 'Crystal' }[h] + ' ore to unlock this power';
-        else if (h === 'lum') tip = 'Lumite: from the middle island. Buys the best gear and light bridges';
+        else if (h === 'lum') tip = 'Lumite: from the middle island. Buys the best armor, Beacon upgrades and light bridges';
         else if (held === 'hand' && (h === 'sword' || h === 'pickaxe' || h === 'push')) tip = 'You do not own a ' + (h === 'push' ? 'push tool' : h) + ' yet. Buy one at your shop';
       }
       $('tip').textContent = tip;
@@ -165,11 +165,12 @@
     renderShop(m) {
       const inv = m.myInv(), me = m.players[m.mySlot], b = m.beacons[m.mySlot];
       const groups = [...new Set(C.SHOP.map(i => i.group))];
+      const late = !!m.end && m.end.stage !== 'calm' && m.end.stage !== 'soon';   // the Beacons are fading
       $('shopBody').innerHTML = groups.map(g => `<h3>${g}</h3><div class="grid">` + C.SHOP.filter(i => i.group === g).map(item => {
         const cost = Object.entries(item.cost).map(([r, n]) => { const R = BB.RESOURCES.find(x => x.id === r); return `<span class="cost${(inv[r] || 0) < n ? ' short' : ''}"><i style="background:${R.css}"></i>${n} ${R.name}</span>`; }).join(' ');
-        const owned = (item.give.tool && inv[item.give.tool]) || (item.give.armor && me.armor >= item.give.armor) || (item.give.shield && b.broken);
+        const owned = (item.give.tool && inv[item.give.tool]) || (item.give.armor && me.armor >= item.give.armor) || ((item.give.shield || item.give.up || item.give.repair) && b.broken) || (item.give.up && b.up[item.give.up]) || (item.give.repair && (b.hp >= C.BEACON_HP || late));
         const afford = Object.entries(item.cost).every(([r, n]) => (inv[r] || 0) >= n);
-        return `<button class="item" data-id="${item.id}" ${owned || !afford ? 'disabled' : ''}><b>${item.name}</b><small>${item.desc}</small><span>${owned ? (item.give.shield ? 'Beacon broken' : 'Owned') : cost}</span></button>`;
+        return `<button class="item" data-id="${item.id}" ${owned || !afford ? 'disabled' : ''}><b>${item.name}</b><small>${item.desc}</small><span>${owned ? (item.group === 'Beacon' && b.broken ? 'Beacon broken' : item.give.repair ? (late ? 'Too late' : 'Full health') : 'Owned') : cost}</span></button>`;
       }).join('') + '</div>').join('');
       $('shopRes').innerHTML = BB.RESOURCES.map(r => `<span><i style="background:${r.css}"></i>${inv[r.id] || 0}</span>`).join('');
       $('shopBody').querySelectorAll('.item').forEach(el => el.onclick = () => { m.buy(el.dataset.id); BB.audio.play('click'); });

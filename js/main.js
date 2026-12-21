@@ -29,7 +29,9 @@
       this.last = performance.now();
       const loop = (now) => {
         requestAnimationFrame(loop);
-        const dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
+        // Time since the last frame. The very first frame can carry a time from just before
+        // the game started, so it must never go below zero.
+        const dt = Math.max(0, Math.min(0.05, (now - this.last) / 1000)); this.last = now;
         try { this.current.update(dt); } catch (e) { console.error(e); }
         this.renderer.render(this.current.scene, this.camera);
       };

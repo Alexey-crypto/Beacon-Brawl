@@ -121,7 +121,8 @@ BB.LocalPlayer = class {
     // each moment, like a real body that needs time to start and stop.
     const push = (rate) => {
       const ex = wantX - this.vel.x, ez = wantZ - this.vel.z, e = Math.hypot(ex, ez), step = rate * dt;
-      if (e <= step) { this.vel.x = wantX; this.vel.z = wantZ; } else { this.vel.x += ex / e * step; this.vel.z += ez / e * step; }
+      // !e = already at that speed (this also makes sure we never divide by zero).
+      if (!e || e <= step) { this.vel.x = wantX; this.vel.z = wantZ; } else { this.vel.x += ex / e * step; this.vel.z += ez / e * step; }
     };
     if (this.inWater) {
       push(C.WATER.accel);

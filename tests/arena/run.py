@@ -15,7 +15,7 @@ import playwright
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 ARENA = ROOT / 'arena'
-SUITES = ['launch', 'saves', 'play', 'touch', 'online2', 'match4', 'takeover', 'original', 'controls', 'leavers', 'duel', 'duel2', 'still', 'offline', 'endgame', 'endgame2']
+SUITES = ['launch', 'saves', 'play', 'touch', 'online2', 'match4', 'takeover', 'original', 'controls', 'leavers', 'duel', 'duel2', 'still', 'offline', 'endgame', 'endgame2', 'upgrades']
 problems = []
 
 def check(ok, text):
@@ -48,6 +48,10 @@ def static():
         bad = [w for w in ['fetch(', 'eval(', 'new Function', 'WebSocket', 'new Worker', '<iframe', '<form', 'import(', 'sendBeacon', 'RTCPeer', 'rel="manifest"', 'rel="icon"', 'preconnect', '@import'] if w in text]
         if name != 'three.min.js': bad += re.findall(r'https?://[^\s"\')]+', text)
         check(not bad, f'{name}: nothing from outside, no forbidden features {bad or ""}')
+    node = pathlib.Path(playwright.__file__).parent / 'driver' / 'node'
+    broken = subprocess.run([str(node), '--check', str(ARENA / 'game.js')], capture_output=True, text=True).stderr
+    check(not broken, 'the game code has no typing mistakes ' + broken[:200])
+    if broken: sys.exit(1)      # nothing else can work
     code = files['game.js'].decode().lower()
     words = re.findall(r"'([a-z]+)'", (ROOT / 'js/wordfilter.js').read_text())
     check(len(words) > 5 and not any(re.search(r'\b' + w, code) for w in words), 'no blocked words in the game code')
@@ -72,7 +76,7 @@ def main():
             except subprocess.TimeoutExpired: job.kill(); out, _ = job.communicate(); out += '  FAIL  time limit\n'
             return out, job.returncode
         # At most 4 browsers at a time. The longest checks start first.
-        order = sorted(todo, key=lambda n: n not in ('endgame2', 'endgame', 'leavers', 'match4', 'duel', 'duel2', 'takeover', 'original'))
+        order = sorted(todo, key=lambda n: n not in ('upgrades', 'endgame2', 'endgame', 'leavers', 'match4', 'duel', 'duel2', 'takeover', 'original'))
         with concurrent.futures.ThreadPoolExecutor(4) as pool:
             jobs = {name: pool.submit(run, name) for name in order}
             for name in todo:

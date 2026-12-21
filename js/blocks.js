@@ -17,6 +17,7 @@
     CUBE: 23, ROUND: 24, CAPSULE: 25, RAMP_N: 26, RAMP_E: 27, RAMP_S: 28, RAMP_W: 29, HALF: 30,
     WATER: 31, PK0: 32, PK1: 33, PK2: 34, PK3: 35, PK4: 36, CORE: 37, BARRIER: 38,
     VSTONE: 39, VBRICK: 40, TENT: 41, GEODE: 42, FIREPIT: 43, DUSKLEAF: 44,
+    CUBLOCK: 45, AGBLOCK: 46, CRBLOCK: 47,
   };
 
   // mine: [seconds by hand, seconds with a pickaxe]. null = cannot be broken.
@@ -58,6 +59,11 @@
   def(B.RAMP_S,     { name: 'Ramp', tex: 'p_ramp', shape: 'ramp', rise: [0, 1], mine: [0.9, 0.5], kind: 'player', place: 'ramp' });
   def(B.RAMP_W,     { name: 'Ramp', tex: 'p_ramp', shape: 'ramp', rise: [-1, 0], mine: [0.9, 0.5], kind: 'player', place: 'ramp' });
   def(B.HALF,       { name: 'Half block', tex: 'p_half', shape: 'half', mine: [0.6, 0.4], kind: 'player', place: 'half' });
+  // Tougher blocks for protecting your Beacon. Each one takes longer to break.
+  // tough: the host checks that somebody really worked on it long enough.
+  def(B.CUBLOCK,    { name: 'Copper block', tex: 'p_copper', mine: [2.5, 1.2], kind: 'player', tough: true, place: 'copper' });
+  def(B.AGBLOCK,    { name: 'Silver block', tex: 'p_silver', mine: [5, 2.5], kind: 'player', tough: true, place: 'silver' });
+  def(B.CRBLOCK,    { name: 'Crystal block', tex: 'p_crystal', mine: [10, 5], kind: 'player', tough: true, place: 'crystal' });
   def(B.WATER,      { name: 'Water', tex: 'water', solid: false, transparent: true });
   def(B.PK0,        { name: 'Parkour block', tex: 'pk0' });
   def(B.PK1,        { name: 'Parkour block', tex: 'pk1' });
@@ -85,7 +91,17 @@
     { id: 'capsule', name: 'Capsule', block: B.CAPSULE },
     { id: 'ramp', name: 'Ramp', block: B.RAMP_S },
     { id: 'half', name: 'Half', block: B.HALF },
+    { id: 'copper', name: 'Copper', block: B.CUBLOCK },
+    { id: 'silver', name: 'Silver', block: B.AGBLOCK },
+    { id: 'crystal', name: 'Crystal', block: B.CRBLOCK },
   ];
+  // The next shape after shape number i. It skips the ones you have none of
+  // (inv = your items), unless you have no blocks at all.
+  BB.nextShape = function (i, inv) {
+    const S = BB.PLACE_SHAPES, n = S.length, some = inv && S.some(s => inv.blocks[s.id] > 0);
+    for (let k = 1; k <= n; k++) { const j = (i + k) % n; if (!some || inv.blocks[S[j].id] > 0) return j; }
+    return i;
+  };
   // Pick the ramp that rises in the direction (dx, dz).
   BB.rampFor = (dx, dz) => Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? B.RAMP_E : B.RAMP_W) : (dz > 0 ? B.RAMP_S : B.RAMP_N);
 
@@ -230,6 +246,16 @@
     return hash(x, y, 1500) < 0.12 ? mul(c, 0.94) : c;
   };
 
+  // Tough blocks: metal plates with a rim and a bolt in every corner.
+  const plate = (hex, darkHex) => (x, y) => {
+    const c = rgb(hex), d = rgb(darkHex), e = Math.min(x, y, 15 - x, 15 - y);
+    if (e === 0) return x === 0 || y === 0 ? mix(c, [255, 255, 255], 0.4) : d;
+    if (e === 2) return d;
+    const bolt = (a, b) => Math.abs(x - a) + Math.abs(y - b) < 2;
+    if (bolt(4, 4) || bolt(11, 4) || bolt(4, 11) || bolt(11, 11)) return mix(c, [255, 255, 255], 0.55);
+    return mul(c, 0.86 + noise2(x, y, 2, 8, 2500) * 0.2);                 // brushed metal
+  };
+
   const P = {
     grass_top: grassAt,
     grass_side: (x, y) => {
@@ -305,6 +331,14 @@
     p_capsule: framed(0xd8c4ff, 0x9a7ad8),
     p_ramp: (x, y) => (y & 3) === 0 ? rgb(0x5ab88a) : rgb(0xa8f0cc),
     p_half: framed(0xa8dcff, 0x5a9ad0),
+    p_copper: plate(0xe07c3c, 0x8a4218), p_silver: plate(0xc8d0dc, 0x747e90),
+    p_crystal: (x, y) => {
+      const e = Math.min(x, y, 15 - x, 15 - y);
+      if (e === 0) return glow(rgb(0xe6d0ff));                            // bright rim
+      const a = Math.abs(x - 7.5) + Math.abs(y - 7.5);                    // a cut gem: rings of facets
+      if (Math.abs(a - 6) < 0.6 || x === y || x === 15 - y) return glow(rgb(0xb98aff));
+      return a < 6 ? rgb(0x8a5ad8) : rgb(0x6a40b4);
+    },
     water: (x, y) => {
       const v = noise2(x, y, 4, 4, 1900);
       const c = v > 0.7 ? rgb(0x9ad4ff) : v > 0.45 ? rgb(0x4a9aee) : rgb(0x3a84dc);

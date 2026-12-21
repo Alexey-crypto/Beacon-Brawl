@@ -72,8 +72,8 @@ BB.audio = {
     if (block === B.GRASS || block === B.LEAVES || block === B.DUSKLEAF) return 'soft';
     if (block === B.SAND || block === B.DIRT) return 'sand';
     if (block === B.PLANKS || block === B.LOG || block === B.COUNTER || block === B.TENT) return 'wood';
-    if (block === B.GLASS || block === B.LIGHT || block === B.GEODE || block === B.LUM || block === B.CR) return 'glass';
-    if (block === B.CU || block === B.AG || block === B.AU) return 'ore';
+    if (block === B.GLASS || block === B.LIGHT || block === B.GEODE || block === B.LUM || block === B.CR || block === B.CRBLOCK) return 'glass';
+    if (block === B.CU || block === B.AG || block === B.AU || block === B.CUBLOCK || block === B.AGBLOCK) return 'ore';
     if (block >= B.CUBE && block <= B.HALF) return 'built';
     return 'stone';
   },
@@ -189,6 +189,8 @@ BB.audio = {
       // -- Beacons --
       case 'beacon': return T(880, 0.15, 'triangle', 0.05, 440);
       case 'shield': T(990, 0.6, 'sine', 0.03, 1050); return T(1480, 0.6, 'sine', 0.02, 1560, 0.05);
+      case 'upgrade': return [440, 660, 880, 1320].forEach((f, i) => T(f, 0.45, 'sine', 0.035, f * 1.01, i * 0.09));
+      case 'alarm': return [0, 0.22, 0.44].forEach(d => { T(988, 0.1, 'triangle', 0.07, 740, d); });   // someone is near your Beacon
       case 'broken': return T(200, 0.9, 'sawtooth', 0.08, 40);
       // -- the match --
       case 'teleport': N(0.6, 0.06, 300, 3000, 'bandpass', 2); return T(200, 0.6, 'sine', 0.04, 1200);
