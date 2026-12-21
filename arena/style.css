@@ -51,6 +51,8 @@ label.f{display:block;font-weight:500;margin:14px 0 6px;font-size:14px;color:var
 body[data-scene=match] #net{top:auto;bottom:12px;left:12px;transform:none}
 #helpBtn{position:absolute;top:10px;right:12px;width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--panel);font-weight:700;cursor:pointer}
 #musicBtn{position:absolute;top:10px;right:60px;width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--panel);font-weight:700;cursor:pointer}
+#statsBtn{position:absolute;top:10px;right:108px;width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--panel);cursor:pointer;display:grid;place-items:center}
+body[data-scene=match] #statsBtn{display:none}
 #musicBtn.off{opacity:.45;text-decoration:line-through}
 #beacons{position:absolute;top:50px;left:12px;display:grid;gap:6px;width:200px}
 .bcn{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--t);border-radius:9px;padding:6px 9px;font-size:13px}
@@ -79,6 +81,20 @@ body[data-scene=match] #net{top:auto;bottom:12px;left:12px;transform:none}
 #banner{position:absolute;left:50%;top:30%;transform:translate(-50%,-50%);text-align:center;padding:18px 28px;border-radius:16px;background:rgba(12,10,32,.6);max-width:92vw}
 #bannerTitle{font:900 clamp(32px,6vw,52px)/1.05 "Red Hat Display",sans-serif;text-shadow:0 2px 18px rgba(79,240,220,.45)}
 #bannerSub{color:var(--quiet);margin:8px 0 0}
+/* the results after a match, and the stats screen */
+#results table,#stats table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+#results{margin-top:12px;font-size:14px}#results p{margin:8px 0 0;color:var(--accent);font-weight:700}
+#results th,#stats th{font-weight:500;color:var(--quiet);font-size:12px}
+#results th,#results td,#stats th,#stats td{padding:4px 8px;text-align:right}
+#results th:first-child,#results td:first-child,#stats th:first-child,#stats td:first-child{text-align:left}
+#results td,#stats td{border-top:1px solid var(--line)}#results .me,#stats .me{color:var(--accent);font-weight:700}
+#results i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px}
+#stats h3{margin-top:18px}.ph .x{white-space:nowrap}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0}
+.tiles div{background:#1b1738;border:1px solid var(--line);border-radius:10px;padding:10px 6px;text-align:center;font-size:12px;color:var(--quiet)}
+.tiles b{display:block;font:900 26px/1.1 "Red Hat Display",sans-serif;color:#fff}
+body.over #bottom,body.over #touchpad,body.over #cross,body.over #feed{display:none}
+body.over #banner{top:52%;width:min(480px,94vw);background:rgba(12,10,32,.82)}
 #toLobby{margin-top:14px;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--accent);background:transparent;color:var(--accent);font-weight:700;cursor:pointer;pointer-events:auto}
 #queue{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--accent);border-radius:12px;padding:8px 8px 8px 16px;max-width:94vw}
 #queue button{min-height:40px;padding:0 14px;border-radius:9px;border:1px solid var(--line);background:#1b1738;cursor:pointer}
@@ -152,12 +168,12 @@ body.underwater #underwater{opacity:1}
 body[data-scene=lobby] #touchpad .m{visibility:hidden}
 #stick{position:fixed;width:120px;height:120px;border-radius:50%;border:2px solid rgba(255,255,255,.3);background:rgba(20,16,50,.35);z-index:6;pointer-events:none}
 #knob{position:absolute;left:35px;top:35px;width:50px;height:50px;border-radius:50%;background:rgba(79,240,220,.7)}
-@media(max-width:600px){#beacons{width:140px;top:46px}.bcn{padding:3px 7px;font-size:12px}.bar{margin:3px 0 1px}
+@media(max-width:600px){.tiles{grid-template-columns:repeat(4,1fr);gap:5px}.tiles div{padding:7px 2px;font-size:10.5px}.tiles b{font-size:20px}.ph h2{font-size:22px}body.over #beacons{display:none}#prompt{width:max-content;max-width:94vw;white-space:normal;text-align:center}body.over #banner{padding:14px 12px}#results th,#results td{padding:4px 5px}#beacons{width:140px;top:46px}.bcn{padding:3px 7px;font-size:12px}.bar{margin:3px 0 1px}
   #feed{top:56px;right:8px;width:calc(100vw - 162px)}#feed div{font-size:12px}#net{display:none}
   #touchpad{bottom:196px;right:8px;grid-template-columns:repeat(3,54px);gap:6px}#touchpad button{width:54px;height:54px;font-size:11px}
   #res{font-size:11px;gap:2px 8px}}
 /* Short screens (a phone held sideways): smaller player cards, so all four fit above the health bar */
-@media(max-height:480px){#beacons{width:150px;top:46px;gap:3px}.bcn{padding:2px 7px;font-size:12px;line-height:1.25}.bar{height:4px;margin:2px 0 1px}.bs{font-size:11px}#net{display:none}
+@media(max-height:480px){body.over #beacons{display:none}body.over #banner{padding:8px 14px}body.over #bannerTitle{font-size:26px}body.over #bannerSub{margin:2px 0 0;font-size:13px}body.over #results{margin-top:4px;font-size:13px}#results th,#results td{padding:2px 8px}#results p{margin:4px 0 0}body.over #toLobby{margin-top:6px}#beacons{width:150px;top:46px;gap:3px}.bcn{padding:2px 7px;font-size:12px;line-height:1.25}.bar{height:4px;margin:2px 0 1px}.bs{font-size:11px}#net{display:none}
   /* touch buttons: 4 across and 3 down, below the music and help buttons and above the health bar */
   #touchpad{--b:clamp(42px,calc((100vh - 204px) / 3),58px);right:8px;bottom:auto;top:58px;grid-template-columns:repeat(4,var(--b));gap:5px}#touchpad button{width:var(--b);height:var(--b);font-size:11px}
   body.touch #feed{top:50px;right:266px;width:240px}body.touch #feed div{font-size:12px}body.touch #feed div:nth-child(n+4){display:none}}

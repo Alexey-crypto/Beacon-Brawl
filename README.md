@@ -121,6 +121,7 @@ The tests use a simulated Arena room, not the real one.
 - **Knockout reward:** knocking somebody out gives you 2 Copper, also when you pushed them into the void (`KO_REWARD` in `config.js`).
 - **Endgame:** every match ends. After 10 minutes all Beacons fade, equally fast (a warning comes 1 minute before). Two minutes later the map crumbles from the outside toward the middle island, 1 block every 4 seconds. The edge stops around the middle for 45 seconds, then the rest goes too. The last one standing wins; if several players are still standing when the very last ground goes, the most health wins, and equal health is a draw. A match lasts at most about 17 minutes. All times are in `ENDGAME` in `config.js`; practice has no endgame.
 - **Teams (Doubles, 2v2):** the first two players in the queue are one team, the next two the other. Partners share one island, one shop and one Beacon, cannot hurt or push each other, and see each other's health. The match ends when both players of a team are out; a partner who is already out wins too. If the match goes to the very last ground, the health of both counts together.
+- **Wins and stats:** the bars button in the lobby (or G) shows your matches and wins in every mode, wins in a row, knockouts and broken Beacons, and the wins of everybody in the lobby. They are saved in your browser (on IU Arena: in your progress). A match counts from the moment it starts, practice does not count. After every match a table shows what each player did.
 - **Map:** 4 equal player islands (30 wide), or 2 that face each other in Duels and Doubles, around a middle island (24 wide), all at the same height.
 - **Middle island (the Lumite Crater):** exactly the same from all 4 sides. A cobblestone path with two lantern gate posts faces each player island. In the center is a crater, two steps deep, with a Lumite spire, Lumite crystals and a floating teal crystal; grabbing Lumite puts you below anyone on the brick rim. Ruined walls on the diagonals give cover. Underneath: 8 gold, 8 Lumite, and the single bottom tip is Lumite.
   - Islands are solid, with a bowl-shaped underside that ends in one single block and bumpy edges.
@@ -156,6 +157,7 @@ Everything is plain JavaScript in `js/`, loaded in order by `index.html`. Every 
 | `worldview.js` | Turns block data into meshes, drawing only faces that touch air. |
 | `islands.js` | Island generator: bowl shape, tents, shop, Beacon, dig site, crystals, trees, ores, the map layout and the fairness check. |
 | `lobbymap.js` | Builds the lobby hub and its portals. |
+| `stats.js` | Your wins, matches and other numbers: counting, saving and checking them. |
 | `sky.js` | Day and night cycle. |
 | `avatars.js` | Character models, name tags and Beacon visuals. |
 | `input.js` | Keyboard, mouse and touch controls. |

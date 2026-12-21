@@ -27,6 +27,8 @@
       $('musicBtn').onclick = (e) => { music(); e.currentTarget.blur(); };
       $('musicBtn').classList.toggle('off', BB.store.get('bb-music') === 'off');
       $('helpClose').onclick = () => this.help(false);
+      $('statsBtn').onclick = () => this.stats(true);
+      $('statsClose').onclick = () => this.stats(false);
       $('shopClose').onclick = () => { if (BB.game && BB.game.match) BB.game.match.closeShop(); };
       $('leaveQueue').onclick = () => { if (BB.game && BB.game.lobby) BB.game.lobby.leaveQueue(); };
       $('toLobby').onclick = () => { if (BB.game && BB.game.match) BB.game.backToLobby({}); };
@@ -35,17 +37,45 @@
         const k = BB.util.keyName(e);
         if (k === 'h') this.help($('help').hidden);
         if (k === 'm') music();
-        // Esc closes only the help (it must not also leave the queue or close the shop).
-        if (k === 'escape' && !$('help').hidden) { this.help(false); if (BB.game) BB.game.input.took('key:escape'); }
+        if (k === 'g' && BB.game) this.stats($('stats').hidden);
+        // Esc closes only the help or the stats (it must not also leave the queue or close the shop).
+        if (k === 'escape' && !($('help').hidden && $('stats').hidden)) { if (!$('help').hidden) this.help(false); else this.stats(false); if (BB.game) BB.game.input.took('key:escape'); }
       });
       // After a click, a button must not stay selected: Space would press it again.
       document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('#hud button'); if (b) b.blur(); });
     },
     help(show) { if ($('help').hidden === show) BB.audio.play('page'); $('help').hidden = !show; this.menuCursor(); if (BB.game) { if (show) BB.game.input.release(); else if (!BB.game.input.menuOpen()) BB.game.input.capture(); } },
 
+    // ---- wins and stats (see stats.js) -------------------------------------------
+    stats(show) {
+      if (show && BB.game.current !== BB.game.lobby) return;   // only in the lobby
+      if ($('stats').hidden === !show) return;
+      BB.audio.play('page'); $('stats').hidden = !show; if (show) this.renderStats();
+      this.menuCursor();
+      if (show) BB.game.input.release(); else if (!BB.game.input.menuOpen()) BB.game.input.capture();
+    },
+    renderStats() {
+      const L = BB.game.lobby, s = BB.stats.load(), [won, played] = BB.stats.total(s);
+      const tile = (v, name) => `<div><b>${v}</b>${name}</div>`, share = (w, p) => p ? Math.round(w / p * 100) + '%' : '-';
+      // Everybody in the lobby, the most wins first. Their own screens tell these numbers.
+      const here = [{ name: L.me.name, wins: L.wins, me: true }, ...L.others.values()].sort((a, b) => b.wins[0] - a.wins[0] || a.wins[1] - b.wins[1]).slice(0, 12);
+      const html = (played ? '' : '<p>Play your first match, and your numbers appear here. Practice does not count.</p>') +
+        '<div class="tiles">' + tile(won, 'Wins') + tile(played, 'Matches') + tile(s.streak, 'Wins in a row') + tile(s.best, 'Best streak') + tile(s.ko, 'Knockouts') + tile(s.bk, 'Beacons broken') + tile(s.down, 'Knocked out') + tile(L.trophies, 'Parkour trophies') + '</div>' +
+        '<h3>Modes</h3><table><tr><th>Mode</th><th>Matches</th><th>Wins</th><th>Won</th></tr>' + BB.MODES.filter(m => m.open).map(m => { const o = s.modes[m.id] || { p: 0, w: 0 }; return `<tr><td>${m.name} (${m.tag})</td><td>${o.p}</td><td>${o.w}</td><td>${share(o.w, o.p)}</td></tr>`; }).join('') + '</table>' +
+        '<h3>In the lobby now</h3><table><tr><th>Player</th><th>Matches</th><th>Wins</th></tr>' + here.map(p => `<tr${p.me ? ' class="me"' : ''}><td>${esc(p.name)}${p.me ? ' (you)' : ''}</td><td>${p.wins[1]}</td><td>${p.wins[0]}</td></tr>`).join('') + '</table>';
+      if (html !== this.statsBefore || !$('statsBody').innerHTML) { this.statsBefore = html; $('statsBody').innerHTML = html; }
+    },
+    // The table at the end of a match: the winners first, then the most knockouts.
+    results(m, winner, mine) {
+      const rows = [...m.players].sort((a, b) => (b.team === winner) - (a.team === winner) || a.team - b.team || b.ko - a.ko);
+      $('results').innerHTML = '<table><tr><th>Player</th><th>Knockouts</th><th>Beacons</th><th>Knocked out</th></tr>' + rows.map(p => `<tr${p.slot === m.mySlot ? ' class="me"' : ''}><td><i style="background:${BB.TEAMS[p.team].css}"></i>${esc(p.name)}</td><td>${p.ko}</td><td>${p.bk}</td><td>${p.down}</td></tr>`).join('') + '</table>' +
+        (mine ? '<p>Win number ' + BB.stats.total(mine)[0] + (mine.streak > 1 ? ' · ' + mine.streak + ' in a row!' : '') + '</p>' : '');
+      $('results').hidden = false; $('toast').hidden = true; document.body.classList.add('over');   // hides the hotbar and buttons behind it
+    },
+
     // ---- lobby -----------------------------------------------------------------
     showLobby() {
-      $('endgame').hidden = true;
+      $('endgame').hidden = true; document.body.classList.remove('over');
       document.body.dataset.scene = 'lobby';
       $('hud').hidden = false;
       $('beacons').innerHTML = ''; $('feed').innerHTML = '';
@@ -61,18 +91,20 @@
     },
     tickLobby(lobby) {
       $('clock').textContent = BB.Sky.clockText();
+      if (!$('stats').hidden && performance.now() > (this.statsAt || 0)) { this.statsAt = performance.now() + 1000; this.renderStats(); }   // people come and go
       const P = lobby.player.box;
       const nearPad = lobby.map.pads.find(p => Math.hypot(P.x - p.x, P.z - p.z) < 5);
       const waiting = m => { const n = lobby.queueList(m.id).length; return n && ', ' + n + ' waiting now'; };
       // Near a parkour course? Each course has an area around it.
       const near = lobby.map.trophies.find(T => Math.hypot(P.x - T.area[0], P.z - T.area[1]) < T.area[2]);
       this.prompt(lobby.pending ? '' : near ? (lobby.trophyArmed ? near.hint : 'Trophy claimed! Jump down and climb again to win another')
-        : lobby.queued ? '' : BB.net.mode === 'offline' ? 'Matches can\'t start on this page' : nearPad ? (nearPad.mode.open ? 'Step on the glowing pad to join ' + nearPad.mode.name + ' (' + nearPad.mode.n + ' players' + (waiting(nearPad.mode) || '') + ')' : nearPad.mode.name + ' opens in a later update') : 'Red portal: 1v1 Duels · Blue portal: Normal · Green portal: 2v2 Doubles');
+        : lobby.queued ? '' : BB.net.mode === 'offline' ? 'Matches can\'t start on this page' : nearPad ? (nearPad.mode.open ? 'Step on the glowing pad to join ' + nearPad.mode.name + ' (' + nearPad.mode.n + ' players' + (waiting(nearPad.mode) || '') + ')' : nearPad.mode.name + ' opens in a later update') : 'Portals: red 1v1 · blue 4 players · green 2v2');
     },
 
     // ---- match -----------------------------------------------------------------
     showMatch(m) {
-      document.body.dataset.scene = 'match';
+      document.body.dataset.scene = 'match'; document.body.classList.remove('over');
+      this.stats(false);
       this.queue(null);
       this.buildHotbar(m);
       this.updateInventory(m); this.updateHealth(m); this.updateBeacons(m);
@@ -169,8 +201,8 @@
     // ---- shop ------------------------------------------------------------------
     openShop(m) { $('shop').hidden = false; this.renderShop(m); this.menuCursor(); },
     closeShop() { $('shop').hidden = true; this.menuCursor(); },
-    // Show the mouse cursor over the game only while a menu (shop, help) is open.
-    menuCursor() { document.body.classList.toggle('menu', !$('shop').hidden || !$('help').hidden); },
+    // Show the mouse cursor over the game only while a menu (shop, help, stats) is open.
+    menuCursor() { document.body.classList.toggle('menu', !$('shop').hidden || !$('help').hidden || !$('stats').hidden); },
     renderShop(m) {
       const inv = m.myInv(), me = m.players[m.mySlot], b = m.beacons[m.myTeam];
       const groups = [...new Set(C.SHOP.map(i => i.group))];
@@ -200,7 +232,7 @@
     prompt(text) { const p = $('prompt'); p.textContent = text || ''; p.hidden = !text; },
     banner(title, sub, ms) {
       clearTimeout(bannerT);
-      const b = $('banner');
+      const b = $('banner'); $('results').hidden = true;
       if (!title) { b.hidden = true; return; }
       $('bannerTitle').textContent = title; $('bannerSub').textContent = sub || '';
       b.hidden = false;

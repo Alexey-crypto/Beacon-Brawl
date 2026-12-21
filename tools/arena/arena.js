@@ -22,7 +22,7 @@
   // 1. SAVES
   // ---------------------------------------------------------------------------
   const SAVE_KEY = 'progress.v1';
-  const progress = { v: 1, visits: 0, trophies: 0, name: '', body: 'blocky', color: '#3a7bd5', view: 'third', music: 'on' };
+  const progress = { v: 1, visits: 0, trophies: 0, name: '', body: 'blocky', color: '#3a7bd5', view: 'third', music: 'on', stats: BB.stats.clean() };
   let canSave = true, savedRev = null, saveWaiters = [];
   const plain = BB.store;      // the normal browser storage, used when Arena is not there
 
@@ -36,6 +36,7 @@
     if (typeof d.color === 'string' && /^#[0-9a-f]{6}$/.test(d.color)) progress.color = d.color;
     if (d.view === 'first' || d.view === 'third') progress.view = d.view;
     if (d.music === 'on' || d.music === 'off') progress.music = d.music;
+    progress.stats = BB.stats.clean(d.stats);
   }
 
   // Write the checkpoint. The promise tells whether Arena confirmed it.
@@ -58,6 +59,7 @@
       if (key === 'bb-trophies') return String(progress.trophies);
       if (key === 'bb-view') return progress.view;
       if (key === 'bb-music') return progress.music;
+      if (key === 'bb-stats') return JSON.stringify(progress.stats);
       if (key === 'bb-profile') return JSON.stringify({ name: progress.name, body: progress.body, color: progress.color });
       return null;
     },
@@ -65,6 +67,7 @@
       if (key === 'bb-trophies') progress.trophies = Math.max(0, parseInt(value, 10) || 0);
       else if (key === 'bb-view') progress.view = value === 'first' ? 'first' : 'third';
       else if (key === 'bb-music') progress.music = value === 'off' ? 'off' : 'on';
+      else if (key === 'bb-stats') progress.stats = BB.stats.clean(JSON.parse(value));
       else if (key === 'bb-profile') {
         // Pressing "Enter the lobby" stores your look. It also counts one visit.
         const p = JSON.parse(value);
@@ -74,6 +77,9 @@
       save().then(ok => { if (!ok && iu && BB.game) BB.hud.toast('Progress is not saved yet. It is tried again at your next trophy or setting.'); });
     },
   };
+
+  // The stats of the normal version on this site, if there are any.
+  function plainStats() { try { return JSON.parse(plain.get('bb-stats')); } catch (_) { return null; } }
 
   async function load() {
     let text = null;
@@ -86,7 +92,7 @@
     if (d.v !== 1) { canSave = !(d.v > 1); return; }   // made by a newer game: leave it alone
     readSave(d);
     if (!iu) readSave({ ...progress, trophies: Math.max(progress.trophies, parseInt(plain.get('bb-trophies'), 10) || 0),
-      view: plain.get('bb-view') || progress.view, music: plain.get('bb-music') || progress.music });
+      view: plain.get('bb-view') || progress.view, music: plain.get('bb-music') || progress.music, stats: plainStats() || progress.stats });
   }
 
   // ---------------------------------------------------------------------------
@@ -328,7 +334,7 @@
     async progress() {
       await ready();
       const p = progress, trophies = BB.game ? BB.game.lobby.trophies : p.trophies;
-      return ['visits ' + p.visits, 'trophies ' + trophies, p.name || 'no name', p.body, p.color, p.view + ' person', 'music ' + p.music].join(', ');
+      return ['visits ' + p.visits, 'trophies ' + trophies, p.name || 'no name', p.body, p.color, p.view + ' person', 'music ' + p.music, 'won ' + BB.stats.total(p.stats).join(' of ')].join(', ');
     },
     async save() {
       await ready();

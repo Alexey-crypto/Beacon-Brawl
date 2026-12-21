@@ -79,12 +79,13 @@
   <div class="pill" id="endgame" hidden></div>
   <button id="musicBtn" aria-label="Music on or off (M)">&#9835;</button>
   <button id="helpBtn" aria-label="How to play">?</button>
+  <button id="statsBtn" aria-label="Wins and stats (G)"><svg viewBox="0 0 16 16" width="17" height="17" aria-hidden="true"><path d="M2 9h3v5H2zM6.5 3h3v11h-3zM11 6h3v8h-3z" fill="currentColor"/></svg></button>
   <div id="beacons"></div>
   <div id="feed"></div>
   <div id="cross"></div>
   <div id="prompt" hidden></div>
   <div id="toast" hidden></div>
-  <div id="banner" hidden><div id="bannerTitle"></div><p id="bannerSub"></p><button id="toLobby" hidden>Back to the lobby</button></div>
+  <div id="banner" hidden><div id="bannerTitle"></div><p id="bannerSub"></p><div id="results" hidden></div><button id="toLobby" hidden>Back to the lobby</button></div>
   <div id="queue" hidden><span id="queueText"></span><button id="leaveQueue">Leave queue</button></div>
   <div id="bottom">
     <div id="tip"></div>
@@ -110,6 +111,14 @@
     <div class="ph"><h2 id="shopTitle">Shop</h2><button class="x" id="shopClose">Close (E)</button></div>
     <div id="shopRes"></div>
     <div id="shopBody"></div>
+  </div>
+</div>
+
+<!-- ===================== Wins and stats ===================== -->
+<div class="panel" id="stats" hidden>
+  <div role="dialog" aria-labelledby="statsTitle">
+    <div class="ph"><h2 id="statsTitle">Wins and stats</h2><button class="x" id="statsClose">Close (G)</button></div>
+    <div id="statsBody"></div>
   </div>
 </div>
 
@@ -142,6 +151,7 @@
         <li><kbd>F</kbd>: Copper speed burst. Silver: double jump. Gold: harder hits. Crystal: hold <kbd>Space</kbd> to glide. Hold the ore to use its power.</li>
         <li><kbd>V</kbd>: switch between first person and third person</li>
         <li><kbd>M</kbd> or the &#9835; button: music on or off</li>
+        <li><kbd>G</kbd> or the bars button in the lobby: your wins and stats</li>
         <li><kbd>H</kbd>: this help</li>
       </ul>
     </div>

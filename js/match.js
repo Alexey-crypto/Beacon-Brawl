@@ -78,7 +78,7 @@
       this.myTeam = this.me ? BB.teamOf(info.mode, this.mySlot) : -1;
 
       // What this screen knows about every player and Beacon (a mirror of the host).
-      this.players = info.players.map(p => ({ ...p, team: BB.teamOf(info.mode, p.slot), hp: C.MAX_HP, armor: 0, inv: BB.emptyInv(), alive: false, out: false, drinkAt: 0, av: null, target: null, flags: 0, held: 'hand' }));
+      this.players = info.players.map(p => ({ ...p, team: BB.teamOf(info.mode, p.slot), hp: C.MAX_HP, armor: 0, inv: BB.emptyInv(), alive: false, out: false, drinkAt: 0, ko: 0, down: 0, bk: 0, av: null, target: null, flags: 0, held: 'hand' }));
       this.beacons = this.map.islands.map(() => ({ hp: C.BEACON_HP, shield: 0, broken: false, up: {} }));
       this.beaconViews = this.map.islands.map(isl => new BB.BeaconView(this.scene, this.sky, isl.beacon, BB.TEAMS[isl.slot].color));
       // Middle island glow (Lumite).
@@ -158,6 +158,8 @@
 
     // Where this player appears on their island.
     spawnSpot(slot) { const all = this.map.islands[BB.teamOf(this.info.mode, slot)].spawns; return all[slot % all.length]; }
+    // Do my wins and stats count here? (Not in practice, and not when I only watch.)
+    counts() { return this.mySlot >= 0 && !this.info.practice && !this.over; }
     // Is this player my partner?
     partner(p) { return p.slot !== this.mySlot && p.team === this.myTeam; }
 
@@ -257,6 +259,9 @@
         case 'ko': {
           const [, s, by, out, cause, paid] = ev, p = this.players[s]; if (!p) break;
           p.drinkAt = 0; p.alive = false; p.out = !!out; p.hp = 0;
+          // Count it for the results table, and for my own stats.
+          if (!this.over && cause !== 'left') { p.down++; if (s === me && this.counts()) BB.stats.add('down'); }
+          if (!this.over && by !== s && this.players[by]) { this.players[by].ko++; if (by === me && this.counts()) BB.stats.add('ko'); }
           if (s === me) BB.hud.updateHealth(this);
           const who = nameOf(s);
           let text = cause === 'left' ? who + ' left the match' : by >= 0 ? nameOf(by) + ' knocked out ' + who : cause === 'void' ? who + ' fell into the void' : who + ' was knocked out';
@@ -302,6 +307,7 @@
           b.hp = hp; b.shield = shield; b.broken = !!broken;
           this.beaconViews[s].set(hp / C.BEACON_HP, shield, b.broken);
           if (b.broken && !wasBroken) {
+            if (this.players[by]) { this.players[by].bk++; if (by === me && this.counts()) BB.stats.add('bk'); }
             if (by === -2) BB.hud.feed(team(s).name + ' Beacon faded out', team(s).css);
             else BB.hud.feed(team(s).name + ' Beacon was broken' + (by >= 0 ? ' by ' + nameOf(by) : '') + '!', team(s).css);
             BB.audio.play('broken');
@@ -347,6 +353,7 @@
           break;
         case 'start':
           this.started = true; this.startedAt = performance.now();
+          if (this.counts() && this.streak === undefined) this.streak = BB.stats.start(BB.modeOf(this.info.mode).id);
           BB.hud.banner('Go!', this.info.practice ? 'Practice alone: mine, build, shop and cross to the other islands.' : this.info.mode === 'duels' ? 'Break the other Beacon, then knock the other player out.' : this.teamSize > 1 ? 'Break the other team\'s Beacon, then knock both players out.' : 'Break the other Beacons. Last one standing wins.', this.info.practice ? 3500 : 2200);
           BB.audio.play('go');
           break;
@@ -363,11 +370,14 @@
           break;
         }
         case 'win': {
+          if (this.over) break;
+          const won = ev[1] >= 0 && ev[1] === mine && this.counts() && BB.stats.win(BB.modeOf(this.info.mode).id, this.streak || 0);
           this.over = true; this.player.frozen = true; this.closeShop();
           const s = ev[1], who = this.players.filter(p => p.team === s).map(p => p.name), pair = this.teamSize > 1;   // s = the winning team
           if (s >= 0 && s === mine) { BB.hud.banner(pair ? 'Your team wins!' : 'You win!', pair ? who.join(' and ') + ' are the last team standing' : 'Last player standing', 0); BB.audio.play('win'); }
           else if (s >= 0) { BB.hud.banner((pair ? team(s).name + ' team' : who[0]) + ' wins!', pair ? who.join(' and ') + ' are the last team standing' : team(s).name + ' island is the last one standing', 0); BB.audio.play('lose'); }
           else { BB.hud.banner('It is a draw!', 'Equal health on the very last ground', 0); BB.audio.play('lose'); }
+          if (!this.info.practice) BB.hud.results(this, s, won);
           this.returnAt = performance.now() + C.RETURN_TO_LOBBY_S * 1000;
           break;
         }

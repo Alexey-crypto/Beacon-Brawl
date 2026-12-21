@@ -37,6 +37,7 @@
       this.lastPos = 0;
       // Parkour trophies: how many times I have claimed one (kept on this device).
       this.trophies = Math.max(0, parseInt(BB.store.get('bb-trophies'), 10) || 0);
+      this.wins = BB.stats.total();
       this.trophyArmed = true;     // false after a claim, until you climb down again
       this.unsubs = [
         this.room.onPeers(ch => this.onPeers(ch)),
@@ -57,6 +58,7 @@
         qm: this.queued ? this.queueMode : null,
         ch: BB.net.canHost ? 1 : 0,
         tr: this.trophies,
+        wn: this.wins,     // [wins, matches], for the list in the stats screen
       }, extra || {}));
     }
 
@@ -96,6 +98,7 @@
           o.av.position.set(pr.p[0], pr.p[1], pr.p[2]);
           this.scene.add(o.av); this.others.set(peer.peer, o);
         }
+        o.wins = Array.isArray(pr.wn) && pr.wn.length === 2 && pr.wn.every(v => Number.isInteger(v) && v >= 0 && v < 1e7) ? pr.wn : [0, 0];
         o.target = pr.p; o.moving = !!(pr.a & 1); o.crouching = !!(pr.a & 2); o.swimming = !!(pr.a & 4); o.sprinting = !!(pr.a & 8);
       }
       for (const [peer, o] of this.others) if (!seen.has(peer)) { this.scene.remove(o.av); BB.disposeAvatar(o.av); this.others.delete(peer); }
@@ -265,7 +268,7 @@
     // Leaving the lobby for a match: stop sharing lobby state.
     pause() { this.share({ st: 'match', qa: null }); }
     resume(opts) {
-      this.pending = null; this.leading = false; this.queued = false;
+      this.pending = null; this.leading = false; this.queued = false; this.wins = BB.stats.total();
       this.player.teleport(...this.map.spawn, Math.PI);
       this.share({ mid: null });
       if (opts && opts.requeue) this.joinQueue(opts.requeue);

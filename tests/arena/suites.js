@@ -147,15 +147,16 @@ const suites = {
     await g.a.evaluate(() => { const L = BB.game.lobby, T = L.map.trophies[0]; L.player.teleport(T.x, T.y, T.z, 0); });
     await until(() => g.a.evaluate(() => BB.game.lobby.trophies === 1));
     await page.keyboard.press('v');
+    await g.a.evaluate(() => { BB.stats.win('duels', BB.stats.start('duels')); BB.stats.start('doubles'); BB.stats.add('ko'); });
     const answer = await hook(g.a, 'save'), now = await hook(g.a, 'progress');
     check(/^saved rev/.test(answer), 'save(): ' + answer);
-    check(now !== first && /visits 1, trophies 1/.test(now), 'progress changed: ' + first + '  ->  ' + now);
+    check(now !== first && /visits 1, trophies 1/.test(now) && /won 1 of 2$/.test(now), 'progress changed: ' + first + '  ->  ' + now);
     const saved = await page.evaluate(() => S.saves.a);
     check(Object.keys(saved).join() === 'progress.v1', 'one key, ' + saved['progress.v1'].length + ' bytes');
     const again = await table(b, ['a'], { saved });
     check(await hook(again.g.a, 'progress') === now, 'a fresh window shows the same progress before any input');
     check(await hook(again.g.a, 'state') === 'title', 'and is still on the title screen');
-    for (const [what, text, want] of [['damaged text', '{oops', 'visits 0, trophies 0'], ['wrong types', '{"v":1,"visits":"9","trophies":-4,"name":"<b>x</b>","body":7,"color":"red"}', 'visits 0, trophies 0, no name, blocky, #3a7bd5'], ['too big', '{"v":1,"visits":1e9,"trophies":123456789}', 'visits 999999, trophies 99999']]) {
+    for (const [what, text, want] of [['damaged text', '{oops', 'visits 0, trophies 0'], ['wrong types', '{"v":1,"stats":{"ko":"x","best":-3,"modes":{"duels":{"p":2,"w":9},"normal":7}},"visits":"9","trophies":-4,"name":"<b>x</b>","body":7,"color":"red"}', 'visits 0, trophies 0, no name, blocky, #3a7bd5'], ['too big', '{"v":1,"visits":1e9,"trophies":123456789}', 'visits 999999, trophies 99999']]) {
       const t = await table(b, ['a'], { saved: { 'progress.v1': text } });
       const p = await hook(t.g.a, 'progress'); check(p.startsWith(want), what + ': ' + p); errors.push(...t.errors); await t.ctx.close();
     }
@@ -561,6 +562,48 @@ const suites = {
     check(!errors.length, 'no errors ' + [...new Set(errors)].slice(0, 5).join(' | '));
   },
 
+  // Wins and stats: counting, the results table, the stats screen and saving.
+  async stats(b) {
+    const alone = (async () => {   // practice, saving and damaged data, in a window of its own
+      const { ctx, p, errors } = await solo(b); await enterSolo(p);
+      await p.evaluate(() => { const H = BB.game.host; H.hurt(H.players[0], H.players[0], 99, 0, 0, 0); H.flush(); }); await sleep(500);
+      const practice = await p.evaluate(() => localStorage.getItem('bb-stats'));
+      await p.evaluate(() => { BB.stats.win('normal', BB.stats.start('normal')); BB.stats.start('duels'); BB.stats.add('bk'); }); await p.reload();
+      const kept = await p.evaluate(() => JSON.stringify(BB.stats.load())), bad = await p.evaluate(() => ['{oops', '7', 'null', '{"modes":{"duels":{"p":3,"w":8},"x":{"p":1}},"ko":-2,"best":"9"}'].map(t => { localStorage.setItem('bb-stats', t); return JSON.stringify(BB.stats.total()) + BB.stats.load().ko; }).join(' '));
+      await ctx.close(); return { practice, kept, bad, errors };
+    })();
+    const { pages, errors, all } = await endWindows(b, 2, 'duels'), h = await hostOf(pages), load = () => all(() => BB.stats.load());
+    const one = await alone;
+    check(one.practice === null, 'practice does not count');
+    check(one.kept === '{"modes":{"duels":{"p":1,"w":0},"normal":{"p":1,"w":1}},"ko":0,"down":0,"bk":1,"streak":0,"best":1}' || (JSON.parse(one.kept).best === 1 && JSON.parse(one.kept).bk === 1 && JSON.parse(one.kept).modes.normal.w === 1), 'they are still there after a reload: ' + one.kept);
+    check(one.bad === '[0,0]0 [0,0]0 [0,0]0 [3,3]0', 'damaged data does no harm: ' + one.bad);
+    check((await load()).every(s => s.modes.duels.p === 1 && s.modes.duels.w === 0), 'a match counts from its start');
+    const ko = async i => { await h.evaluate(i => { const H = BB.game.host; H.hurt(H.players[i], H.players[1 - i], 99, 0, 0, 0); H.flush(); }, i); await sleep(400); };
+    await ko(1); await ko(0); await until(() => h.evaluate(() => BB.game.host.players.every(p => p.alive)), 9000);
+    await h.evaluate(() => { const H = BB.game.host, c = H.map.islands[1].beacon, p = H.players[0]; H.beacons[1].hp = 1; p.pos = [c[0] + .5, c[1] + 1, c[2] + .5, 0]; p.nextHit = 0; H.hitBeacon(p, 1); H.flush(); }); await sleep(300); await ko(1);
+    check(await until(async () => (await all(() => BB.game.match.over)).every(Boolean), 5000), 'the match ends'); const [w, l] = await load();
+    check(w.ko === 2 && w.down === 1 && w.bk === 1 && w.modes.duels.w === 1 && w.streak === 1 && w.best === 1, 'the winner: ' + JSON.stringify(w));
+    check(l.ko === 1 && l.down === 2 && l.bk === 0 && l.modes.duels.w === 0 && l.streak === 0, 'the other player: ' + JSON.stringify(l));
+    const rows = await all(() => [...document.querySelectorAll('#results tr')].slice(1).map(r => [...r.children].map(c => c.textContent).join(' ')).join(', '));
+    check(rows.every(r => r === 'Player_0 2 1 1, Player_1 1 0 2'), 'both see the same results: ' + rows[0]); check(await pages[0].locator('#results p').textContent() === 'Win number 1' && !(await pages[1].locator('#results p').count()), 'the winner sees the number of wins');
+    for (const [name, width, height] of [['desk', 900, 600], ['phone', 360, 740], ['side', 740, 360]]) { await pages[0].setViewportSize({ width, height }); await sleep(250); const r = await pages[0].evaluate(() => { const r = document.getElementById('banner').getBoundingClientRect(); return r.top >= 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }); await shot(pages[0], 'results-' + name); check(r, 'the results fit on the screen (' + name + ')'); }
+    await pages[0].setViewportSize({ width: 900, height: 600 }); await Promise.all(pages.map(p => p.locator('#toLobby').click())); check(await until(async () => (await all(() => BB.game.current === BB.game.lobby && !BB.game.leaving)).every(Boolean), 6000), 'back to the lobby'); await sleep(900);
+    check(await pages[0].evaluate(() => getComputedStyle(document.getElementById('bottom')).display !== 'none' || document.body.dataset.scene === 'lobby') && !(await pages[0].evaluate(() => document.body.classList.contains('over'))), 'the results are gone');
+    // The stats screen.
+    const p = pages[0]; await pages[1].evaluate(() => BB.game.lobby.joinQueue('normal')); await p.evaluate(() => BB.game.lobby.joinQueue('normal')); await p.bringToFront(); await p.keyboard.press('g'); await sleep(300);
+    const seen = await p.locator('#stats').innerText(); check(/1\s*Wins\s/i.test(seen) && /Duels \(1v1\)\s+1\s+1\s+100%/.test(seen) && /Player_0 \(you\)\s+1\s+1\s+Player_1\s+1\s+0/.test(seen), 'the stats screen shows your numbers, and the players in the lobby with the most wins first');
+    for (const [name, width, height] of [['desk', 900, 600], ['phone', 360, 740], ['side', 740, 360]]) { await p.setViewportSize({ width, height }); await sleep(250); await shot(p, 'stats-' + name); check(await p.evaluate(() => { const d = document.querySelector('#stats>div'), r = d.getBoundingClientRect(); return d.scrollWidth <= d.clientWidth + 1 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }), 'the stats screen fits (' + name + ')'); }
+    await p.setViewportSize({ width: 900, height: 600 }); await p.keyboard.press('Escape'); await sleep(300);
+    check(await p.evaluate(() => document.getElementById('stats').hidden && BB.game.lobby.queued && !document.body.classList.contains('menu')), 'Esc closes it and you stay in the queue');
+    await p.locator('#statsBtn').click(); check(await p.evaluate(() => !document.getElementById('stats').hidden), 'the button opens it too');
+    // The second match starts while it is open. Leaving in the middle counts as played, and ends the streak.
+    for (const q of pages) await q.evaluate(() => BB.game.lobby.joinQueue('duels'));
+    check(await until(async () => (await all(() => !!(BB.game.match && BB.game.match.started))).every(Boolean), 40000) && await p.evaluate(() => document.getElementById('stats').hidden && !document.body.classList.contains('menu')), 'a match starts while it is open: it closes by itself');
+    await p.evaluate(() => BB.game.backToLobby({})); await sleep(1200); const quit = (await load())[0];
+    check(quit.modes.duels.p === 2 && quit.modes.duels.w === 1 && quit.streak === 0 && quit.best === 1, 'leaving in the middle counts as a match without a win');
+    errors.push(...one.errors); check(!errors.length, 'no errors ' + [...new Set(errors)].slice(0, 4).join(' | '));
+  },
+
   // 2v2 in 4 windows: partners share an island and a Beacon, cannot hurt each other, and win together.
   async doubles(b) {
     const { pages, errors, all } = await endWindows(b, 4, 'doubles', async (pages, all) => {
@@ -606,6 +649,7 @@ const suites = {
     await shot(pages[3], 'doubles-one-left');
     await ko(3); check(await until(async () => (await all(() => BB.game.match.over)).every(Boolean), 5000), 'both out: the match is over');
     const titles = await all(() => document.getElementById('bannerTitle').textContent); check(titles.join('|') === 'Your team wins!|Your team wins!|Blue team wins!|Blue team wins!', 'both winners win: ' + titles.join(' | ')); await shot(pages[0], 'doubles-win');
+    const won = await all(() => JSON.stringify(BB.stats.load().modes.doubles)); check(won.join() === '{"p":1,"w":1},{"p":1,"w":1},{"p":1,"w":0},{"p":1,"w":0}', 'the win counts for both partners');
     check(!errors.length, 'no errors ' + [...new Set(errors)].slice(0, 4).join(' | '));
   },
 
@@ -740,6 +784,8 @@ async function endWindows(b, n, mode, waiting) {
     const p = await ctx.newPage(); pages.push(p); p.on('pageerror', e => errors.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/pointer lock|favicon|404/i.test(m.text())) errors.push(m.text()); });
     await p.goto(process.env.SITE + 'index.html'); await p.fill('#name', 'Player_' + i); await p.click('#go'); await p.waitForFunction(() => window.BB && BB.game); await p.evaluate(() => BB.hud.help(false));
   }
+  // All windows share one browser here. Real players each have their own, so give every window its own stats.
+  for (const p of pages) await p.evaluate(() => { let mine = null; const { get, set } = BB.store; BB.store.get = k => k === 'bb-stats' ? mine : get.call(BB.store, k); BB.store.set = (k, v) => { if (k === 'bb-stats') mine = v; else set.call(BB.store, k, v); }; });
   for (const p of pages) { await p.evaluate(m => BB.game.lobby.joinQueue(m), mode); await sleep(60); }
   const all = fn => Promise.all(pages.map(p => p.evaluate(fn)));
   if (waiting) await waiting(pages, all);

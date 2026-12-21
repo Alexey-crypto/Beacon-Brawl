@@ -1920,6 +1920,46 @@ BB.World = class {
 })();
 
 // =============================================================================
+// stats.js — your WINS AND STATS: how many matches you played and won in every
+// mode, your knockouts, broken Beacons and winning streak.
+// They are saved in this browser (or in your Arena progress), next to your name
+// and trophies. Practice does not count.
+// =============================================================================
+(function () {
+  const COUNTS = ['ko', 'down', 'bk', 'streak', 'best'];   // knockouts, times knocked out, Beacons broken, wins in a row (now / best)
+  const n = v => Number.isInteger(v) && v > 0 ? Math.min(v, 999999) : 0;
+
+  BB.stats = {
+    // Saved data can be old or damaged: only take over sensible numbers.
+    clean(d) {
+      if (!d || typeof d !== 'object') d = {};
+      const s = { modes: {} };
+      for (const k of COUNTS) s[k] = n(d[k]);
+      for (const m of BB.MODES) {
+        const o = (d.modes && d.modes[m.id]) || {}, p = n(o.p);
+        if (p) s.modes[m.id] = { p, w: Math.min(p, n(o.w)) };   // p = played, w = won
+      }
+      return s;
+    },
+    load() { try { return this.clean(JSON.parse(BB.store.get('bb-stats'))); } catch (_) { return this.clean(); } },
+    change(fn) { const s = this.load(); fn(s); BB.store.set('bb-stats', JSON.stringify(s)); return s; },
+    add(what) { this.change(s => { s[what]++; }); },
+    // A match counts as played the moment it starts, so leaving in the middle does not
+    // hide a loss. The streak goes on when you win: remember it until then.
+    start(mode) {
+      const before = this.load().streak;
+      this.change(s => { const m = s.modes[mode] = s.modes[mode] || { p: 0, w: 0 }; m.p++; s.streak = 0; });
+      return before;
+    },
+    win(mode, before) {
+      return this.change(s => { const m = s.modes[mode] = s.modes[mode] || { p: 1, w: 0 }; m.w = Math.min(m.p, m.w + 1); s.streak = before + 1; s.best = Math.max(s.best, s.streak); });
+    },
+    // [wins, matches] of all modes together. The other players in the lobby see these two numbers.
+    total(s = this.load()) { return Object.values(s.modes).reduce((t, m) => [t[0] + m.w, t[1] + m.p], [0, 0]); },
+  };
+})();
+
+// =============================================================================
 // sky.js — the 10-minute DAY AND NIGHT cycle, used in the lobby and in matches.
 //
 // Everyone's clock is based on real time, so all players see the same time of
@@ -4207,7 +4247,7 @@ BB.music = {
       this.myTeam = this.me ? BB.teamOf(info.mode, this.mySlot) : -1;
 
       // What this screen knows about every player and Beacon (a mirror of the host).
-      this.players = info.players.map(p => ({ ...p, team: BB.teamOf(info.mode, p.slot), hp: C.MAX_HP, armor: 0, inv: BB.emptyInv(), alive: false, out: false, drinkAt: 0, av: null, target: null, flags: 0, held: 'hand' }));
+      this.players = info.players.map(p => ({ ...p, team: BB.teamOf(info.mode, p.slot), hp: C.MAX_HP, armor: 0, inv: BB.emptyInv(), alive: false, out: false, drinkAt: 0, ko: 0, down: 0, bk: 0, av: null, target: null, flags: 0, held: 'hand' }));
       this.beacons = this.map.islands.map(() => ({ hp: C.BEACON_HP, shield: 0, broken: false, up: {} }));
       this.beaconViews = this.map.islands.map(isl => new BB.BeaconView(this.scene, this.sky, isl.beacon, BB.TEAMS[isl.slot].color));
       // Middle island glow (Lumite).
@@ -4287,6 +4327,8 @@ BB.music = {
 
     // Where this player appears on their island.
     spawnSpot(slot) { const all = this.map.islands[BB.teamOf(this.info.mode, slot)].spawns; return all[slot % all.length]; }
+    // Do my wins and stats count here? (Not in practice, and not when I only watch.)
+    counts() { return this.mySlot >= 0 && !this.info.practice && !this.over; }
     // Is this player my partner?
     partner(p) { return p.slot !== this.mySlot && p.team === this.myTeam; }
 
@@ -4386,6 +4428,9 @@ BB.music = {
         case 'ko': {
           const [, s, by, out, cause, paid] = ev, p = this.players[s]; if (!p) break;
           p.drinkAt = 0; p.alive = false; p.out = !!out; p.hp = 0;
+          // Count it for the results table, and for my own stats.
+          if (!this.over && cause !== 'left') { p.down++; if (s === me && this.counts()) BB.stats.add('down'); }
+          if (!this.over && by !== s && this.players[by]) { this.players[by].ko++; if (by === me && this.counts()) BB.stats.add('ko'); }
           if (s === me) BB.hud.updateHealth(this);
           const who = nameOf(s);
           let text = cause === 'left' ? who + ' left the match' : by >= 0 ? nameOf(by) + ' knocked out ' + who : cause === 'void' ? who + ' fell into the void' : who + ' was knocked out';
@@ -4431,6 +4476,7 @@ BB.music = {
           b.hp = hp; b.shield = shield; b.broken = !!broken;
           this.beaconViews[s].set(hp / C.BEACON_HP, shield, b.broken);
           if (b.broken && !wasBroken) {
+            if (this.players[by]) { this.players[by].bk++; if (by === me && this.counts()) BB.stats.add('bk'); }
             if (by === -2) BB.hud.feed(team(s).name + ' Beacon faded out', team(s).css);
             else BB.hud.feed(team(s).name + ' Beacon was broken' + (by >= 0 ? ' by ' + nameOf(by) : '') + '!', team(s).css);
             BB.audio.play('broken');
@@ -4476,6 +4522,7 @@ BB.music = {
           break;
         case 'start':
           this.started = true; this.startedAt = performance.now();
+          if (this.counts() && this.streak === undefined) this.streak = BB.stats.start(BB.modeOf(this.info.mode).id);
           BB.hud.banner('Go!', this.info.practice ? 'Practice alone: mine, build, shop and cross to the other islands.' : this.info.mode === 'duels' ? 'Break the other Beacon, then knock the other player out.' : this.teamSize > 1 ? 'Break the other team\'s Beacon, then knock both players out.' : 'Break the other Beacons. Last one standing wins.', this.info.practice ? 3500 : 2200);
           BB.audio.play('go');
           break;
@@ -4492,11 +4539,14 @@ BB.music = {
           break;
         }
         case 'win': {
+          if (this.over) break;
+          const won = ev[1] >= 0 && ev[1] === mine && this.counts() && BB.stats.win(BB.modeOf(this.info.mode).id, this.streak || 0);
           this.over = true; this.player.frozen = true; this.closeShop();
           const s = ev[1], who = this.players.filter(p => p.team === s).map(p => p.name), pair = this.teamSize > 1;   // s = the winning team
           if (s >= 0 && s === mine) { BB.hud.banner(pair ? 'Your team wins!' : 'You win!', pair ? who.join(' and ') + ' are the last team standing' : 'Last player standing', 0); BB.audio.play('win'); }
           else if (s >= 0) { BB.hud.banner((pair ? team(s).name + ' team' : who[0]) + ' wins!', pair ? who.join(' and ') + ' are the last team standing' : team(s).name + ' island is the last one standing', 0); BB.audio.play('lose'); }
           else { BB.hud.banner('It is a draw!', 'Equal health on the very last ground', 0); BB.audio.play('lose'); }
+          if (!this.info.practice) BB.hud.results(this, s, won);
           this.returnAt = performance.now() + C.RETURN_TO_LOBBY_S * 1000;
           break;
         }
@@ -4879,6 +4929,7 @@ BB.music = {
       this.lastPos = 0;
       // Parkour trophies: how many times I have claimed one (kept on this device).
       this.trophies = Math.max(0, parseInt(BB.store.get('bb-trophies'), 10) || 0);
+      this.wins = BB.stats.total();
       this.trophyArmed = true;     // false after a claim, until you climb down again
       this.unsubs = [
         this.room.onPeers(ch => this.onPeers(ch)),
@@ -4899,6 +4950,7 @@ BB.music = {
         qm: this.queued ? this.queueMode : null,
         ch: BB.net.canHost ? 1 : 0,
         tr: this.trophies,
+        wn: this.wins,     // [wins, matches], for the list in the stats screen
       }, extra || {}));
     }
 
@@ -4938,6 +4990,7 @@ BB.music = {
           o.av.position.set(pr.p[0], pr.p[1], pr.p[2]);
           this.scene.add(o.av); this.others.set(peer.peer, o);
         }
+        o.wins = Array.isArray(pr.wn) && pr.wn.length === 2 && pr.wn.every(v => Number.isInteger(v) && v >= 0 && v < 1e7) ? pr.wn : [0, 0];
         o.target = pr.p; o.moving = !!(pr.a & 1); o.crouching = !!(pr.a & 2); o.swimming = !!(pr.a & 4); o.sprinting = !!(pr.a & 8);
       }
       for (const [peer, o] of this.others) if (!seen.has(peer)) { this.scene.remove(o.av); BB.disposeAvatar(o.av); this.others.delete(peer); }
@@ -5107,7 +5160,7 @@ BB.music = {
     // Leaving the lobby for a match: stop sharing lobby state.
     pause() { this.share({ st: 'match', qa: null }); }
     resume(opts) {
-      this.pending = null; this.leading = false; this.queued = false;
+      this.pending = null; this.leading = false; this.queued = false; this.wins = BB.stats.total();
       this.player.teleport(...this.map.spawn, Math.PI);
       this.share({ mid: null });
       if (opts && opts.requeue) this.joinQueue(opts.requeue);
@@ -5144,6 +5197,8 @@ BB.music = {
       $('musicBtn').onclick = (e) => { music(); e.currentTarget.blur(); };
       $('musicBtn').classList.toggle('off', BB.store.get('bb-music') === 'off');
       $('helpClose').onclick = () => this.help(false);
+      $('statsBtn').onclick = () => this.stats(true);
+      $('statsClose').onclick = () => this.stats(false);
       $('shopClose').onclick = () => { if (BB.game && BB.game.match) BB.game.match.closeShop(); };
       $('leaveQueue').onclick = () => { if (BB.game && BB.game.lobby) BB.game.lobby.leaveQueue(); };
       $('toLobby').onclick = () => { if (BB.game && BB.game.match) BB.game.backToLobby({}); };
@@ -5152,17 +5207,45 @@ BB.music = {
         const k = BB.util.keyName(e);
         if (k === 'h') this.help($('help').hidden);
         if (k === 'm') music();
-        // Esc closes only the help (it must not also leave the queue or close the shop).
-        if (k === 'escape' && !$('help').hidden) { this.help(false); if (BB.game) BB.game.input.took('key:escape'); }
+        if (k === 'g' && BB.game) this.stats($('stats').hidden);
+        // Esc closes only the help or the stats (it must not also leave the queue or close the shop).
+        if (k === 'escape' && !($('help').hidden && $('stats').hidden)) { if (!$('help').hidden) this.help(false); else this.stats(false); if (BB.game) BB.game.input.took('key:escape'); }
       });
       // After a click, a button must not stay selected: Space would press it again.
       document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('#hud button'); if (b) b.blur(); });
     },
     help(show) { if ($('help').hidden === show) BB.audio.play('page'); $('help').hidden = !show; this.menuCursor(); if (BB.game) { if (show) BB.game.input.release(); else if (!BB.game.input.menuOpen()) BB.game.input.capture(); } },
 
+    // ---- wins and stats (see stats.js) -------------------------------------------
+    stats(show) {
+      if (show && BB.game.current !== BB.game.lobby) return;   // only in the lobby
+      if ($('stats').hidden === !show) return;
+      BB.audio.play('page'); $('stats').hidden = !show; if (show) this.renderStats();
+      this.menuCursor();
+      if (show) BB.game.input.release(); else if (!BB.game.input.menuOpen()) BB.game.input.capture();
+    },
+    renderStats() {
+      const L = BB.game.lobby, s = BB.stats.load(), [won, played] = BB.stats.total(s);
+      const tile = (v, name) => `<div><b>${v}</b>${name}</div>`, share = (w, p) => p ? Math.round(w / p * 100) + '%' : '-';
+      // Everybody in the lobby, the most wins first. Their own screens tell these numbers.
+      const here = [{ name: L.me.name, wins: L.wins, me: true }, ...L.others.values()].sort((a, b) => b.wins[0] - a.wins[0] || a.wins[1] - b.wins[1]).slice(0, 12);
+      const html = (played ? '' : '<p>Play your first match, and your numbers appear here. Practice does not count.</p>') +
+        '<div class="tiles">' + tile(won, 'Wins') + tile(played, 'Matches') + tile(s.streak, 'Wins in a row') + tile(s.best, 'Best streak') + tile(s.ko, 'Knockouts') + tile(s.bk, 'Beacons broken') + tile(s.down, 'Knocked out') + tile(L.trophies, 'Parkour trophies') + '</div>' +
+        '<h3>Modes</h3><table><tr><th>Mode</th><th>Matches</th><th>Wins</th><th>Won</th></tr>' + BB.MODES.filter(m => m.open).map(m => { const o = s.modes[m.id] || { p: 0, w: 0 }; return `<tr><td>${m.name} (${m.tag})</td><td>${o.p}</td><td>${o.w}</td><td>${share(o.w, o.p)}</td></tr>`; }).join('') + '</table>' +
+        '<h3>In the lobby now</h3><table><tr><th>Player</th><th>Matches</th><th>Wins</th></tr>' + here.map(p => `<tr${p.me ? ' class="me"' : ''}><td>${esc(p.name)}${p.me ? ' (you)' : ''}</td><td>${p.wins[1]}</td><td>${p.wins[0]}</td></tr>`).join('') + '</table>';
+      if (html !== this.statsBefore || !$('statsBody').innerHTML) { this.statsBefore = html; $('statsBody').innerHTML = html; }
+    },
+    // The table at the end of a match: the winners first, then the most knockouts.
+    results(m, winner, mine) {
+      const rows = [...m.players].sort((a, b) => (b.team === winner) - (a.team === winner) || a.team - b.team || b.ko - a.ko);
+      $('results').innerHTML = '<table><tr><th>Player</th><th>Knockouts</th><th>Beacons</th><th>Knocked out</th></tr>' + rows.map(p => `<tr${p.slot === m.mySlot ? ' class="me"' : ''}><td><i style="background:${BB.TEAMS[p.team].css}"></i>${esc(p.name)}</td><td>${p.ko}</td><td>${p.bk}</td><td>${p.down}</td></tr>`).join('') + '</table>' +
+        (mine ? '<p>Win number ' + BB.stats.total(mine)[0] + (mine.streak > 1 ? ' · ' + mine.streak + ' in a row!' : '') + '</p>' : '');
+      $('results').hidden = false; $('toast').hidden = true; document.body.classList.add('over');   // hides the hotbar and buttons behind it
+    },
+
     // ---- lobby -----------------------------------------------------------------
     showLobby() {
-      $('endgame').hidden = true;
+      $('endgame').hidden = true; document.body.classList.remove('over');
       document.body.dataset.scene = 'lobby';
       $('hud').hidden = false;
       $('beacons').innerHTML = ''; $('feed').innerHTML = '';
@@ -5178,18 +5261,20 @@ BB.music = {
     },
     tickLobby(lobby) {
       $('clock').textContent = BB.Sky.clockText();
+      if (!$('stats').hidden && performance.now() > (this.statsAt || 0)) { this.statsAt = performance.now() + 1000; this.renderStats(); }   // people come and go
       const P = lobby.player.box;
       const nearPad = lobby.map.pads.find(p => Math.hypot(P.x - p.x, P.z - p.z) < 5);
       const waiting = m => { const n = lobby.queueList(m.id).length; return n && ', ' + n + ' waiting now'; };
       // Near a parkour course? Each course has an area around it.
       const near = lobby.map.trophies.find(T => Math.hypot(P.x - T.area[0], P.z - T.area[1]) < T.area[2]);
       this.prompt(lobby.pending ? '' : near ? (lobby.trophyArmed ? near.hint : 'Trophy claimed! Jump down and climb again to win another')
-        : lobby.queued ? '' : BB.net.mode === 'offline' ? 'Matches can\'t start on this page' : nearPad ? (nearPad.mode.open ? 'Step on the glowing pad to join ' + nearPad.mode.name + ' (' + nearPad.mode.n + ' players' + (waiting(nearPad.mode) || '') + ')' : nearPad.mode.name + ' opens in a later update') : 'Red portal: 1v1 Duels · Blue portal: Normal · Green portal: 2v2 Doubles');
+        : lobby.queued ? '' : BB.net.mode === 'offline' ? 'Matches can\'t start on this page' : nearPad ? (nearPad.mode.open ? 'Step on the glowing pad to join ' + nearPad.mode.name + ' (' + nearPad.mode.n + ' players' + (waiting(nearPad.mode) || '') + ')' : nearPad.mode.name + ' opens in a later update') : 'Portals: red 1v1 · blue 4 players · green 2v2');
     },
 
     // ---- match -----------------------------------------------------------------
     showMatch(m) {
-      document.body.dataset.scene = 'match';
+      document.body.dataset.scene = 'match'; document.body.classList.remove('over');
+      this.stats(false);
       this.queue(null);
       this.buildHotbar(m);
       this.updateInventory(m); this.updateHealth(m); this.updateBeacons(m);
@@ -5286,8 +5371,8 @@ BB.music = {
     // ---- shop ------------------------------------------------------------------
     openShop(m) { $('shop').hidden = false; this.renderShop(m); this.menuCursor(); },
     closeShop() { $('shop').hidden = true; this.menuCursor(); },
-    // Show the mouse cursor over the game only while a menu (shop, help) is open.
-    menuCursor() { document.body.classList.toggle('menu', !$('shop').hidden || !$('help').hidden); },
+    // Show the mouse cursor over the game only while a menu (shop, help, stats) is open.
+    menuCursor() { document.body.classList.toggle('menu', !$('shop').hidden || !$('help').hidden || !$('stats').hidden); },
     renderShop(m) {
       const inv = m.myInv(), me = m.players[m.mySlot], b = m.beacons[m.myTeam];
       const groups = [...new Set(C.SHOP.map(i => i.group))];
@@ -5317,7 +5402,7 @@ BB.music = {
     prompt(text) { const p = $('prompt'); p.textContent = text || ''; p.hidden = !text; },
     banner(title, sub, ms) {
       clearTimeout(bannerT);
-      const b = $('banner');
+      const b = $('banner'); $('results').hidden = true;
       if (!title) { b.hidden = true; return; }
       $('bannerTitle').textContent = title; $('bannerSub').textContent = sub || '';
       b.hidden = false;
@@ -5352,7 +5437,7 @@ BB.music = {
   // 1. SAVES
   // ---------------------------------------------------------------------------
   const SAVE_KEY = 'progress.v1';
-  const progress = { v: 1, visits: 0, trophies: 0, name: '', body: 'blocky', color: '#3a7bd5', view: 'third', music: 'on' };
+  const progress = { v: 1, visits: 0, trophies: 0, name: '', body: 'blocky', color: '#3a7bd5', view: 'third', music: 'on', stats: BB.stats.clean() };
   let canSave = true, savedRev = null, saveWaiters = [];
   const plain = BB.store;      // the normal browser storage, used when Arena is not there
 
@@ -5366,6 +5451,7 @@ BB.music = {
     if (typeof d.color === 'string' && /^#[0-9a-f]{6}$/.test(d.color)) progress.color = d.color;
     if (d.view === 'first' || d.view === 'third') progress.view = d.view;
     if (d.music === 'on' || d.music === 'off') progress.music = d.music;
+    progress.stats = BB.stats.clean(d.stats);
   }
 
   // Write the checkpoint. The promise tells whether Arena confirmed it.
@@ -5388,6 +5474,7 @@ BB.music = {
       if (key === 'bb-trophies') return String(progress.trophies);
       if (key === 'bb-view') return progress.view;
       if (key === 'bb-music') return progress.music;
+      if (key === 'bb-stats') return JSON.stringify(progress.stats);
       if (key === 'bb-profile') return JSON.stringify({ name: progress.name, body: progress.body, color: progress.color });
       return null;
     },
@@ -5395,6 +5482,7 @@ BB.music = {
       if (key === 'bb-trophies') progress.trophies = Math.max(0, parseInt(value, 10) || 0);
       else if (key === 'bb-view') progress.view = value === 'first' ? 'first' : 'third';
       else if (key === 'bb-music') progress.music = value === 'off' ? 'off' : 'on';
+      else if (key === 'bb-stats') progress.stats = BB.stats.clean(JSON.parse(value));
       else if (key === 'bb-profile') {
         // Pressing "Enter the lobby" stores your look. It also counts one visit.
         const p = JSON.parse(value);
@@ -5404,6 +5492,9 @@ BB.music = {
       save().then(ok => { if (!ok && iu && BB.game) BB.hud.toast('Progress is not saved yet. It is tried again at your next trophy or setting.'); });
     },
   };
+
+  // The stats of the normal version on this site, if there are any.
+  function plainStats() { try { return JSON.parse(plain.get('bb-stats')); } catch (_) { return null; } }
 
   async function load() {
     let text = null;
@@ -5416,7 +5507,7 @@ BB.music = {
     if (d.v !== 1) { canSave = !(d.v > 1); return; }   // made by a newer game: leave it alone
     readSave(d);
     if (!iu) readSave({ ...progress, trophies: Math.max(progress.trophies, parseInt(plain.get('bb-trophies'), 10) || 0),
-      view: plain.get('bb-view') || progress.view, music: plain.get('bb-music') || progress.music });
+      view: plain.get('bb-view') || progress.view, music: plain.get('bb-music') || progress.music, stats: plainStats() || progress.stats });
   }
 
   // ---------------------------------------------------------------------------
@@ -5658,7 +5749,7 @@ BB.music = {
     async progress() {
       await ready();
       const p = progress, trophies = BB.game ? BB.game.lobby.trophies : p.trophies;
-      return ['visits ' + p.visits, 'trophies ' + trophies, p.name || 'no name', p.body, p.color, p.view + ' person', 'music ' + p.music].join(', ');
+      return ['visits ' + p.visits, 'trophies ' + trophies, p.name || 'no name', p.body, p.color, p.view + ' person', 'music ' + p.music, 'won ' + BB.stats.total(p.stats).join(' of ')].join(', ');
     },
     async save() {
       await ready();
