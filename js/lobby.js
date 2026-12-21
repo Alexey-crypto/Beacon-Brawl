@@ -1,12 +1,12 @@
 // =============================================================================
 // lobby.js — walking around the LOBBY with other real players, and
 // MATCHMAKING: step on a mode's pad to queue. When enough players are queued
-// for that mode (2 for Duels, 4 for Normal), a 15-second countdown starts, then everyone teleports to their island.
+// for that mode (2 for Duels, 4 for Normal and Doubles), a 15-second countdown starts, then everyone teleports to their island.
 //
 // How matchmaking works without a separate server:
 //  - Everyone shares "I am queued for <mode> since <time>" in their presence.
 //  - Every screen sorts the queue of a mode the same way. The first 2 (Duels)
-//    or 4 (Normal) form a match.
+//    or 4 (Normal, Doubles) form a match. In Doubles the first two are one team.
 //  - The first of those who is allowed to host becomes the LEADER: it sends
 //    a 'mm' message with the match id, the mode, the seed and the players, and runs
 //    the host for that match. Extra players stay queued for the next match.
@@ -120,8 +120,11 @@
       const pos = q.findIndex(p => p.sameTab);
       if (pos < 0) return;
       const group = q.slice(0, N);
+      // Doubles: who would be my partner right now?
+      const mate = pos < N && group.find((p, i) => i !== pos && BB.teamOf(M.id, i) === BB.teamOf(M.id, pos));
+      const pair = BB.teamSize(M.id) > 1 && pos < N ? ' · ' + (mate ? 'your partner: ' + (BB.util.cleanName(mate.presence.n) || 'Player') : 'the next player is your partner') : '';
       if (pos >= N) BB.hud.queue(title + ' · match full, you are next in line (' + (pos - N + 1) + ')');
-      else BB.hud.queue(title + ' · waiting for players ' + Math.min(q.length, N) + '/' + N);
+      else BB.hud.queue(title + ' · waiting for players ' + Math.min(q.length, N) + '/' + N + pair);
       // Am I the leader of a full group? Then start the match.
       if (group.length === N && pos < N) {
         const leader = group.find(p => p.presence.ch);
@@ -212,7 +215,7 @@
       if (P.onGround && P.box.y < 1.4) for (const pad of this.map.pads) if (Math.hypot(P.box.x - pad.x, P.box.z - pad.z) < 1.6) onPad = pad;
       if (onPad && onPad !== this.onPadPrev) {
         if (onPad.mode.open) this.joinQueue(onPad.mode.id);
-        else { BB.hud.toast(onPad.mode.name + ' (' + onPad.mode.tag + ') opens in a later update. Duels and Normal are open now!'); BB.audio.play('deny'); }
+        else { BB.hud.toast(onPad.mode.name + ' (' + onPad.mode.tag + ') opens in a later update. Duels, Normal and Doubles are open now!'); BB.audio.play('deny'); }
       }
       this.onPadPrev = onPad;
 
@@ -228,7 +231,8 @@
         const left = Math.ceil((this.pending.at - now) / 1000);
         if (left !== this.pending.last) {
           this.pending.last = left;
-          if (left > 0) { BB.hud.queue(null); BB.hud.banner('Starting in ' + left, (this.pending.info.players.length === 2 ? 'Both' : 'All ' + this.pending.info.players.length) + ' players are in. Get ready!', 0); BB.audio.play('count'); }
+          const I = this.pending.info, my = I.players.find(p => p.peer === BB.net.myPeer), mate = I.players.find(p => p !== my && BB.teamOf(I.mode, p.slot) === BB.teamOf(I.mode, my.slot));
+          if (left > 0) { BB.hud.queue(null); BB.hud.banner('Starting in ' + left, mate ? 'Your partner is ' + mate.name + '. You share one island and one Beacon.' : (this.pending.info.players.length === 2 ? 'Both' : 'All ' + this.pending.info.players.length) + ' players are in. Get ready!', 0); BB.audio.play('count'); }
           else if (!this.pending.entered) { this.pending.entered = true; BB.hud.banner('Teleporting to your island…', '', 0); BB.audio.play('teleport'); this.game.enterMatch(); }
         }
       }

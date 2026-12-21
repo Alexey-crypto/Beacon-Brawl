@@ -64,7 +64,10 @@ body[data-scene=match] #net{top:auto;bottom:12px;left:12px;transform:none}
 .bcn.out{opacity:.45}
 .bcn.alert{animation:alert .5s 3}
 @keyframes alert{50%{background:rgba(255,80,80,.45)}}
-.bn{display:flex;align-items:center;gap:6px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bn{display:flex;align-items:center;gap:6px;font-weight:700;white-space:nowrap}
+.bn span{overflow:hidden;text-overflow:ellipsis}
+.bn em{margin-left:auto;font:400 11px "Red Hat Text",sans-serif;color:#ffb3b3}
+.bn.gone span{text-decoration:line-through;opacity:.55}
 .bn i{width:10px;height:10px;border-radius:2px;background:var(--t);box-shadow:0 0 8px var(--t);flex:none}
 .bar{position:relative;height:6px;border-radius:3px;background:#2a2550;margin:5px 0 3px;overflow:visible}
 .bar div{height:100%;border-radius:3px;background:var(--t)}
@@ -277,8 +280,9 @@ body[data-scene=lobby] #touchpad .m{visibility:hidden}
 <div class="panel" id="help" hidden>
   <div role="dialog" aria-labelledby="helpTitle">
     <div class="ph"><h2 id="helpTitle">How to play</h2><button class="x" id="helpClose">Got it</button></div>
-    <p>Walk to a portal in the lobby and step on its glowing pad: red is <b>Duels</b> (1v1, 2 real players), blue is <b>Normal</b> (4 real players). When the queue is full, a 15-second countdown starts and everyone teleports to their own island.</p>
+    <p>Walk to a portal in the lobby and step on its glowing pad: red is <b>Duels</b> (1v1, 2 real players), blue is <b>Normal</b> (4 real players), green is <b>Doubles</b> (2v2, 4 real players). When the queue is full, a 15-second countdown starts and everyone teleports to their own island.</p>
     <p><b>Goal:</b> break the other players' Beacons, then knock them off. While your Beacon is lit you respawn. Once it breaks, your next knockout puts you out. The last player standing wins.</p>
+    <p><b>Doubles (2v2):</b> the first two players on the green pad are one team, the next two are the other. Partners share one island, one shop and one Beacon, and cannot hurt each other. You win together, even if only one of you is left.</p>
     <p><b>Endgame:</b> after 10 minutes all Beacons fade. Two minutes later the islands crumble from the outside, so go to the middle island. The timer at the top shows how long you have.</p>
     <div class="cols">
       <ul>

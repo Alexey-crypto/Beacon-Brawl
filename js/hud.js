@@ -67,7 +67,7 @@
       // Near a parkour course? Each course has an area around it.
       const near = lobby.map.trophies.find(T => Math.hypot(P.x - T.area[0], P.z - T.area[1]) < T.area[2]);
       this.prompt(lobby.pending ? '' : near ? (lobby.trophyArmed ? near.hint : 'Trophy claimed! Jump down and climb again to win another')
-        : lobby.queued ? '' : BB.net.mode === 'offline' ? 'Matches can\'t start on this page' : nearPad ? (nearPad.mode.open ? 'Step on the glowing pad to join ' + nearPad.mode.name + ' (' + nearPad.mode.n + ' players' + (waiting(nearPad.mode) || '') + ')' : nearPad.mode.name + ' opens in a later update') : 'Red portal: 1v1 Duels · Blue portal: Normal');
+        : lobby.queued ? '' : BB.net.mode === 'offline' ? 'Matches can\'t start on this page' : nearPad ? (nearPad.mode.open ? 'Step on the glowing pad to join ' + nearPad.mode.name + ' (' + nearPad.mode.n + ' players' + (waiting(nearPad.mode) || '') + ')' : nearPad.mode.name + ' opens in a later update') : 'Red portal: 1v1 Duels · Blue portal: Normal · Green portal: 2v2 Doubles');
     },
 
     // ---- match -----------------------------------------------------------------
@@ -109,12 +109,15 @@
       $('hpText').textContent = (Math.round(p.hp * 2) / 2) + ' / ' + C.MAX_HP;
     },
     updateBeacons(m) {
-      $('beacons').innerHTML = m.players.map(p => {
-        const b = m.beacons[p.slot], T = BB.TEAMS[p.slot];
-        const state = p.out ? 'Out' : b.broken ? 'No Beacon' : !p.alive && m.started ? 'Respawning' : 'Lit';
+      // One card for every Beacon, with everybody who lives there.
+      $('beacons').innerHTML = m.beacons.map((b, team) => {
+        const T = BB.TEAMS[team], all = m.players.filter(p => p.team === team), out = all.every(p => p.out), pair = all.length > 1;
+        const state = out ? 'Out' : b.broken ? 'No Beacon' : !pair && !all[0].alive && m.started ? 'Respawning' : 'Lit';
         const pct = b.broken ? 0 : Math.round(b.hp / C.BEACON_HP * 100);
-        return `<div class="bcn${p.out ? ' out' : ''}${p.slot === m.mySlot ? ' me' : ''}" style="--t:${T.css}">
-          <div class="bn"><i></i>${esc(p.name)}${p.slot === m.mySlot ? ' (you)' : ''}</div>
+        // With a partner: what happens to each of the two, and your partner's health.
+        const more = p => !pair || out ? '' : p.out ? 'out' : !p.alive && m.started ? 'back soon' : m.partner(p) && m.started ? '♥ ' + Math.ceil(p.hp) : '';
+        return `<div class="bcn${out ? ' out' : ''}${team === m.myTeam ? ' me' : ''}" style="--t:${T.css}">
+          ${all.map(p => `<div class="bn${pair && p.out ? ' gone' : ''}"><i></i><span>${esc(p.name)}${p.slot === m.mySlot ? ' (you)' : ''}</span><em>${more(p)}</em></div>`).join('')}
           <div class="bar"><div style="width:${pct}%"></div>${b.shield > 0 ? '<span class="sh">+' + Math.ceil(b.shield) + '</span>' : ''}</div>
           <div class="bs">${state}${b.broken ? '' : Object.keys(b.up).map(u => `<i class="up" style="background:${C.UPGRADES[u].color}"></i>`).join('')}</div></div>`;
       }).join('');
@@ -169,7 +172,7 @@
     // Show the mouse cursor over the game only while a menu (shop, help) is open.
     menuCursor() { document.body.classList.toggle('menu', !$('shop').hidden || !$('help').hidden); },
     renderShop(m) {
-      const inv = m.myInv(), me = m.players[m.mySlot], b = m.beacons[m.mySlot];
+      const inv = m.myInv(), me = m.players[m.mySlot], b = m.beacons[m.myTeam];
       const groups = [...new Set(C.SHOP.map(i => i.group))];
       const late = !!m.end && m.end.stage !== 'calm' && m.end.stage !== 'soon';   // the Beacons are fading
       $('shopBody').innerHTML = groups.map(g => `<h3>${g}</h3><div class="grid">` + C.SHOP.filter(i => i.group === g).map(item => {

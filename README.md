@@ -22,7 +22,7 @@ The game needs a small local web server, because browsers block some features wh
    ```
 
 4. Open **http://localhost:8000** in your browser.
-5. A **Duels** match (1v1, the red portal) needs **2 real players**, a **Normal** match (the blue portal) needs **4**. To test alone, open the page in **2 or 4 separate browser windows** (windows, not tabs, so none of them is paused in the background). Each window is one player. Every window joins the same local room.
+5. A **Duels** match (1v1, the red portal) needs **2 real players**, a **Normal** match (the blue portal) needs **4**, and so does **Doubles** (2v2, the green portal). To test alone, open the page in **2 or 4 separate browser windows** (windows, not tabs, so none of them is paused in the background). Each window is one player. Every window joins the same local room.
 6. Press **Ctrl+C** in Terminal to stop the server.
 
 ## How to play it online
@@ -45,7 +45,7 @@ python3 tools/arena/build.py
 What is different there:
 
 - **Names** are picked from a ready-made list ("New name" button), because children see each other's names.
-- **Practice alone** (P, or the button in the lobby): your own island without opponents, while you wait. A real match still needs 2 players (Duels) or 4 (Normal), and there are no bots.
+- **Practice alone** (P, or the button in the lobby): your own island without opponents, while you wait. A real match still needs 2 players (Duels) or 4 (Normal and Doubles), and there are no bots.
 - **Outside IU Arena** (for example the `arena/` page on GitHub Pages) it is practice only. The pads say that matches can't start there instead of queueing you.
 - **Online play** goes through Arena's room (up to 8 players). If your connection drops for a moment, you come back into the match.
 - **Progress** (trophies, visits, look, view, music) is saved in Arena under `progress.v1`.
@@ -103,8 +103,8 @@ The tests use a simulated Arena room, not the real one.
   - a second, harder parkour course (the Sky course): single colored pillars with gaps to jump across, climbing to a teal trophy. It counts toward the same trophy total.
   - a fountain, lamp posts that glow at night, and trees
   - a border wall around the edge (stone bricks, a glass rail and lantern posts) with an invisible barrier above it, so nobody falls off the lobby
-  - five mode portals with labels and spinning mini islands. Duels (1v1) and Normal are open; the others say they open later.
-- **Music:** background music made by code while you play, in 5 original songs (Drift, Ember, Skyline, Glow, Crystal), each with its own key, chords and speed. About every 2 minutes it moves on to another song. It is calm in the lobby (soft chords, bass, bells, a light shaker), adds a soft kick drum and an arpeggio during a match, and a light snare and brighter sound when only two players are left (in Duels: when a Beacon breaks). It fades out when the game is hidden. Press M or the music-note button to turn it off or on; your choice is remembered.
+  - five mode portals with labels and spinning mini islands. Duels (1v1), Normal and Doubles (2v2) are open; the others say they open later.
+- **Music:** background music made by code while you play, in 5 original songs (Drift, Ember, Skyline, Glow, Crystal), each with its own key, chords and speed. About every 2 minutes it moves on to another song. It is calm in the lobby (soft chords, bass, bells, a light shaker), adds a soft kick drum and an arpeggio during a match, and a light snare and brighter sound when only two players are left (with two teams: when a Beacon breaks). It fades out when the game is hidden. Press M or the music-note button to turn it off or on; your choice is remembered.
 - **Sounds:** everything has a sound, made by code: footsteps by surface (yours and other players' nearby), jumping, landing, bumping your head, sprinting, crouching, gliding, swimming, splashing, falling into the void; mining cracks and breaking by material (wood, stone, leaves, sand, glass and crystal, ore, placed blocks), hitting unbreakable blocks, placing, trees and ores growing back, light bridges appearing and fading; picking up wood and ore, buying, armor, the shop opening and closing, hotbar and block-shape changes; hits, healing, a heartbeat when you are low on health, knockouts, eliminations, respawning, Beacon hits, shields and breaking; teleports, the countdown, winning, losing, a cancelled match; the lobby queue, trophies and menus; and nature: birds by day, crickets at night, the campfire crackling, water and wind. Sounds far away are quieter.
 - **Breaking blocks:** while you hold the mine button, dark cracks spread across the block from the middle out in 8 steps until it breaks. Small pieces in the block's own colors fly off.
 - **Physics:** you need a short moment to speed up but stop at once when you let go (no sliding, also in the air), little steering in the air, a top falling speed, and a camera dip when you land hard. In water you float chest-deep, sink and swim slowly, and can climb out at an edge.
@@ -112,7 +112,7 @@ The tests use a simulated Arena room, not the real one.
 - **Water:** its surface sits a little below the block top, rises and falls in waves, and its pattern flows. The lobby fountain is 4 blocks deep for swimming.
 - **Night lighting:** lanterns and campfires light up the blocks around them in warm light, Lumite in teal light and glow crystals in violet light. The light spreads through open air and stops at walls, and is strongest at night. Player islands have lantern posts at the landing and along the path, crystals around the Beacon and on the outcrop, a lantern inside the trading tent, the campfire, and a lantern hanging over the dig site. Fireflies drift over every island at night, and over the lobby.
 - **Graphics:** our own 16x16 pixel-art texture pack (a few hand-picked shades per material, painted by code), soft corner shadows where blocks meet (ambient occlusion), and two views: press V to switch between first person (see through your own eyes; your body faces where you look) and third person, which is remembered on your computer. The third-person camera never goes inside blocks: when a wall is behind you it rises over you. It never swings around you; only your mouse turns the view.
-- **Matchmaking:** step on the Duels or Normal pad. Each mode has its own queue; stepping on the other pad switches. When 2 (Duels) or 4 (Normal) players are in, a 15 s countdown runs, then everyone teleports to their island. Extra players wait for the next match.
+- **Matchmaking:** step on the Duels, Normal or Doubles pad. Each mode has its own queue; stepping on another pad switches. When 2 (Duels) or 4 (Normal, Doubles) players are in, a 15 s countdown runs, then everyone teleports to their island. Extra players wait for the next match.
 - **Strong blocks:** Copper, Silver and Crystal blocks take 0.7, 1.5 and 3 seconds to break with a pickaxe (twice as long by hand); a cube takes 0.3. `MINE_TIME` in `config.js` makes all blocks faster or slower. The host measures the time, so nobody can break them faster.
 - **Beacon upgrades** cost Lumite, which only grows on the middle island: Beacon repair (+20 health, until the Beacons fade), healing light (you heal faster near your Beacon), alarm light (warns you when somebody comes near it) and growth light (trees and ores on your island grow back twice as fast). They work until your Beacon breaks. Small colored lights around a Beacon show which upgrades it has. Numbers: `UPGRADES` and `SHOP` in `config.js`.
 - **Gust orb** is the ranged item: 2 Silver at the shop, and you can carry 4. It flies in an arc and bursts on the first block or player it meets. Everyone within 3 blocks (not you) is pushed away and loses 2 health (less with armor); a direct hit pushes hardest. Walls protect you, and blocks and Beacons are not harmed. Numbers: `GUST` in `config.js`.
@@ -120,7 +120,8 @@ The tests use a simulated Arena room, not the real one.
 - **Ember tea** is the healing item: 2 Copper at the shop, +8 health, and you can carry 3. Drinking takes 1.5 seconds; you walk slowly and cannot hit, mine or build meanwhile. A hit stops you, but you keep the tea. Numbers: `TEA` in `config.js`.
 - **Knockout reward:** knocking somebody out gives you 2 Copper, also when you pushed them into the void (`KO_REWARD` in `config.js`).
 - **Endgame:** every match ends. After 10 minutes all Beacons fade, equally fast (a warning comes 1 minute before). Two minutes later the map crumbles from the outside toward the middle island, 1 block every 4 seconds. The edge stops around the middle for 45 seconds, then the rest goes too. The last one standing wins; if several players are still standing when the very last ground goes, the most health wins, and equal health is a draw. A match lasts at most about 17 minutes. All times are in `ENDGAME` in `config.js`; practice has no endgame.
-- **Map:** 4 equal player islands (30 wide), or 2 that face each other in Duels, around a middle island (24 wide), all at the same height.
+- **Teams (Doubles, 2v2):** the first two players in the queue are one team, the next two the other. Partners share one island, one shop and one Beacon, cannot hurt or push each other, and see each other's health. The match ends when both players of a team are out; a partner who is already out wins too. If the match goes to the very last ground, the health of both counts together.
+- **Map:** 4 equal player islands (30 wide), or 2 that face each other in Duels and Doubles, around a middle island (24 wide), all at the same height.
 - **Middle island (the Lumite Crater):** exactly the same from all 4 sides. A cobblestone path with two lantern gate posts faces each player island. In the center is a crater, two steps deep, with a Lumite spire, Lumite crystals and a floating teal crystal; grabbing Lumite puts you below anyone on the brick rim. Ruined walls on the diagonals give cover. Underneath: 8 gold, 8 Lumite, and the single bottom tip is Lumite.
   - Islands are solid, with a bowl-shaped underside that ends in one single block and bumpy edges.
   - Ores show in the rock underneath.
@@ -186,7 +187,7 @@ Everything is plain JavaScript in `js/`, loaded in order by `index.html`. Every 
 
 ## Not in this build
 
-- **Later updates:** beam reveal, void events, island cores, crews, allies, slash commands, and the team modes (Doubles, Trios, Squads).
+- **Later updates:** beam reveal, void events, island cores, crews, allies, slash commands, and the bigger team modes (Trios, Squads).
 - **Godot and Android:** this is a browser prototype. It works in a phone's browser with touch controls, but there is no Android app yet.
 - **Movement checks:** movement is calculated on each player's own computer and not yet checked by the host (hits, mining and everything else are). A cheat-proof version would check movement on the server.
 

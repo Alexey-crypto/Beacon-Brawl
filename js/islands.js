@@ -344,9 +344,11 @@
     const D = tpl.R + Rm + C.ISLAND_GAP;
     // k = turns so that "front" faces the middle.
     const north = { cx: 0, cz: -D, k: 2 }, east = { cx: D, cz: 0, k: 3 }, south = { cx: 0, cz: D, k: 0 }, west = { cx: -D, cz: 0, k: 1 };
-    // Duels: two islands, one on each side of the middle. Otherwise one on every side.
-    const SLOTS = mode === 'duels' ? [north, south] : [north, east, south, west];
-    const islands = SLOTS.map((s, slot) => {
+    // Two teams (Duels, Doubles): one island on each side of the middle. Otherwise one on every side.
+    const SIDES = BB.modeOf(mode).teams === 2 ? [north, south] : [north, east, south, west];
+    // Partners appear next to each other: one block to the left and right of the middle spot.
+    const beside = BB.teamSize(mode) === 1 ? [0] : [-1, 1];
+    const islands = SIDES.map((s, slot) => {
       const at = (lx, lz) => { const [x, z] = turn(lx, lz, s.k); return [s.cx + x, s.cz + z]; };
       for (const [key, id] of tpl.cells) {
         const [x, y, z] = key.split(',').map(Number);
@@ -355,9 +357,11 @@
       }
       const b = at(...tpl.beacon), sp = at(...tpl.spawn), sh = at(...tpl.shop);
       return {
-        slot, cx: s.cx, cz: s.cz, R: tpl.R,
+        slot,                                         // the number of the team that lives here
+        cx: s.cx, cz: s.cz, R: tpl.R,
         beacon: [b[0], 2, b[1]],                      // the core cell
         spawn: [sp[0] + 0.5, 1, sp[1] + 0.5],         // where you appear
+        spawns: beside.map(d => { const [x, z] = at(tpl.spawn[0] + d, tpl.spawn[1]); return [x + 0.5, 1, z + 0.5]; }),   // ... one spot for every partner
         shop: [sh[0] + 0.5, 1.5, sh[1] + 0.5],        // counter center
         faceYaw: Math.atan2(-s.cx, -s.cz),            // looking toward the middle
       };

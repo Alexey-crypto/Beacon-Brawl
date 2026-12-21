@@ -22,12 +22,12 @@
 //  ['burst', nr, x, y, z]              Gust orb number nr bursts here
 //  ['drink', slot, state]              Ember tea: 1 = starts drinking, 2 = finished, 0 = stopped (the tea is kept)
 //  ['spawn', slot]                     a player (re)spawned at home
-//  ['bcn', slot, hp, shield, broken, bySlot]   a Beacon changed
-//  ['up', slot, name]                  a Beacon got an upgrade ('heal', 'alarm' or 'grow')
-//  ['alarm', slot, bySlot]             somebody came near a Beacon that has the alarm
+//  ['bcn', team, hp, shield, broken, bySlot]   a Beacon changed
+//  ['up', team, name]                  a Beacon got an upgrade ('heal', 'alarm' or 'grow')
+//  ['alarm', team, bySlot]             somebody came near a Beacon that has the alarm
 //  ['st', slot, alive, out]            who is in the game (sent after a change of host)
 //  ['edge', r]                         the map crumbled: nothing is left further than r from the center
-//  ['start'] / ['win', slot] / ['cancel', reason] / ['host', peer]
+//  ['start'] / ['win', team] / ['cancel', reason] / ['host', peer]
 // =============================================================================
 (function () {
   const C = BB.CONFIG, B = BB.B;
@@ -51,7 +51,7 @@
       this.world = from ? from.world.clone() : fresh;
 
       this.players = info.players.map(p => ({
-        peer: p.peer, name: p.name, slot: p.slot,
+        peer: p.peer, name: p.name, slot: p.slot, team: BB.teamOf(info.mode, p.slot),   // team = the number of their island and Beacon
         hp: C.MAX_HP, armor: 0, inv: emptyInv(), alive: false, out: false, respawnAt: 0,
         lastHitBy: -1, lastHitAt: 0, lastDamageAt: 0, lastRegen: 0, nextHit: 0, nextMine: 0, dig: null, drink: 0, nextThrow: 0,
         pos: null, held: 'hand', present: false, ready: false, goneSince: 0, lastReq: 0,
@@ -286,7 +286,7 @@
 
     hitPlayer(p, slot) {
       const t = this.players[slot], now = Date.now();
-      if (!t || t === p || !t.alive || !t.pos || !p.pos) return;
+      if (!t || t.team === p.team || !t.alive || !t.pos || !p.pos) return;   // never yourself or your partner
       if (now < p.nextHit) return;
       p.nextHit = now + C.HIT_COOLDOWN_S * 1000 - 60;
       const dx = t.pos[0] - p.pos[0], dy = t.pos[1] - p.pos[1], dz = t.pos[2] - p.pos[2];
@@ -323,7 +323,7 @@
       this.gusts = this.gusts.filter(o => {
         for (; o.at + 20 <= now; o.at += 20) {
           const next = BB.gustStep(o.p, o.v, 0.02);
-          const hit = this.players.find(t => t !== o.by && t.alive && t.pos && Math.hypot(t.pos[0] - next[0], t.pos[2] - next[2]) < 0.65 && next[1] > t.pos[1] - 0.2 && next[1] < t.pos[1] + 2);
+          const hit = this.players.find(t => t.team !== o.by.team && t.alive && t.pos && Math.hypot(t.pos[0] - next[0], t.pos[2] - next[2]) < 0.65 && next[1] > t.pos[1] - 0.2 && next[1] < t.pos[1] + 2);
           const wall = this.world.solid(...next.map(Math.floor));
           if (!wall) o.p = next;
           if (hit || wall) { this.burst(o, hit); return false; }
@@ -337,7 +337,7 @@
       this.push(['burst', o.nr, +x.toFixed(2), +y.toFixed(2), +z.toFixed(2)]);
       const fl = Math.hypot(o.v[0], o.v[2]) || 1;
       for (const t of this.players) {
-        if (t === o.by || !t.alive || !t.pos) continue;
+        if (t.team === o.by.team || !t.alive || !t.pos) continue;   // not the thrower, not their partner
         const dx = t.pos[0] - x, dy = t.pos[1] + 1 - y, dz = t.pos[2] - z, far = Math.hypot(dx, dy, dz);
         if (t !== direct && (far > G.RADIUS || !this.open(o.p, [t.pos[0], t.pos[1] + 1, t.pos[2]]))) continue;
         // Away from the burst; whoever is hit directly flies on the way the orb was going.
@@ -362,7 +362,7 @@
 
     hitBeacon(p, slot) {
       const b = this.beacons[slot], now = Date.now();
-      if (slot === p.slot || !b || b.broken) return;
+      if (slot === p.team || !b || b.broken) return;
       if (now < p.nextHit) return;
       p.nextHit = now + 330;
       let dmg = C.BEACON_DAMAGE[this.toolOf(p)];
@@ -375,10 +375,10 @@
     buy(p, itemId) {
       const item = C.SHOP.find(i => i.id === itemId);
       if (!item) return;
-      const isl = this.map.islands[p.slot];
+      const isl = this.map.islands[p.team];
       if (!p.pos || Math.hypot(p.pos[0] - isl.shop[0], p.pos[2] - isl.shop[2]) > C.SHOP_RANGE + 0.5) return;
       for (const [res, n] of Object.entries(item.cost)) if ((p.inv[res] || 0) < n) return;
-      const g = item.give, b = this.beacons[p.slot];
+      const g = item.give, b = this.beacons[p.team];
       if (g.tool && p.inv[g.tool]) return;                 // already owned
       if ((g.tea && p.inv.tea >= C.TEA.MAX) || (g.gust && p.inv.gust >= C.GUST.MAX)) return;   // cannot carry more
       if (g.armor && p.armor >= g.armor) return;           // already as good
@@ -391,9 +391,9 @@
       if (g.tea) p.inv.tea += g.tea;
       if (g.gust) p.inv.gust += g.gust;
       if (g.armor) p.armor = g.armor;
-      if (g.shield) { b.shield = C.BEACON_SHIELD_HP; b.shieldUntil = Date.now() + C.BEACON_SHIELD_S * 1000; this.push(['bcn', p.slot, b.hp, b.shield, 0, -1]); }
-      if (g.up) { b.up[g.up] = true; this.push(['up', p.slot, g.up]); }
-      if (g.repair) { b.hp = Math.min(C.BEACON_HP, b.hp + g.repair); this.push(['bcn', p.slot, b.hp, b.shield, 0, -1]); }
+      if (g.shield) { b.shield = C.BEACON_SHIELD_HP; b.shieldUntil = Date.now() + C.BEACON_SHIELD_S * 1000; this.push(['bcn', p.team, b.hp, b.shield, 0, -1]); }
+      if (g.up) { b.up[g.up] = true; this.push(['up', p.team, g.up]); }
+      if (g.repair) { b.hp = Math.min(C.BEACON_HP, b.hp + g.repair); this.push(['bcn', p.team, b.hp, b.shield, 0, -1]); }
       this.pushInv(p);
     }
 
@@ -424,9 +424,9 @@
     }
 
     spawn(p) {
-      const isl = this.map.islands[p.slot];
+      const isl = this.map.islands[p.team], at = isl.spawns[p.slot % isl.spawns.length];
       p.alive = true; p.hp = C.MAX_HP; p.respawnAt = 0; p.lastHitBy = -1;
-      p.pos = [isl.spawn[0], isl.spawn[1], isl.spawn[2], 0];
+      p.pos = [...at, 0];
       this.push(['spawn', p.slot]);
       this.push(['hp', p.slot, p.hp]);
     }
@@ -434,7 +434,7 @@
     ko(p, by, cause) {
       this.stopDrink(p);
       p.alive = false; p.hp = 0;
-      const out = this.beacons[p.slot].broken;
+      const out = this.beacons[p.team].broken;
       if (out) p.out = true; else p.respawnAt = Date.now() + C.RESPAWN_DELAY_S * 1000;
       if (!C.KEEP_ITEMS) { const keep = { sword: p.inv.sword, pickaxe: p.inv.pickaxe, push: p.inv.push }; p.inv = Object.assign(emptyInv(), keep); this.pushInv(p); }
       // A small reward for whoever did it.
@@ -447,19 +447,22 @@
     checkWin() {
       if (this.over || this.info.practice) return;   // practice has no opponents, so nobody can win it
       if (this.decideAt) return;   // the last ground is gone: finish() decides
-      const left = this.players.filter(p => !p.out);
-      if (left.length <= 1) { this.over = true; this.push(['win', left.length ? left[0].slot : -1]); }
+      // A team is in as long as one of its players is.
+      const left = [...new Set(this.players.filter(p => !p.out).map(p => p.team))];
+      if (left.length <= 1) { this.over = true; this.push(['win', left.length ? left[0] : -1]); }
     }
     // The last ground is gone while several players were still standing on it.
-    // The most health wins, equal health is a draw. (Not "who falls last":
+    // The most health wins (partners count together), equal health is a draw. (Not "who falls last":
     // a slow computer or connection would decide that.)
     finish() {
       // Somebody's connection just dropped? Wait a few seconds: they come back, or they count as left.
       const who = f => this.players[f.slot];
       if (this.finalists.some(f => who(f).goneSince && !who(f).left)) return;
       this.finalists = this.finalists.filter(f => !who(f).left);
-      const [first, second] = this.finalists.sort((a, b) => b.hp - a.hp);
-      this.over = true; this.push(['win', first && (!second || first.hp > second.hp) ? first.slot : -1]);
+      const hp = new Map();   // team -> the health of its players together
+      for (const f of this.finalists) hp.set(who(f).team, (hp.get(who(f).team) || 0) + f.hp);
+      const [first, second] = [...hp].sort((a, b) => b[1] - a[1]);
+      this.over = true; this.push(['win', first && (!second || first[1] > second[1]) ? first[0] : -1]);
     }
 
     // ---- the endgame (see endgame.js) -------------------------------------------
@@ -530,7 +533,7 @@
           this.pushInv(p); this.push(['hp', p.slot, p.hp]); this.push(['drink', p.slot, 2]);
         }
         // Health comes back by itself, and faster near a Beacon with the healing light.
-        const U = C.UPGRADES.heal, glow = p.alive && p.hp < C.MAX_HP && this.has(p.slot, 'heal') && this.nearBeacon(p, p.slot, U.range);
+        const U = C.UPGRADES.heal, glow = p.alive && p.hp < C.MAX_HP && this.has(p.team, 'heal') && this.nearBeacon(p, p.team, U.range);
         if (p.alive && p.hp < C.MAX_HP && now - p.lastDamageAt > (glow ? U.delayS : C.REGEN_DELAY_S) * 1000 && now - p.lastRegen > (glow ? U.everyS : C.REGEN_EVERY_S) * 1000) {
           p.hp = Math.min(C.MAX_HP, p.hp + 1); p.lastRegen = now; this.push(['hp', p.slot, p.hp]);
         }
@@ -540,7 +543,7 @@
       this.beacons.forEach((b, slot) => {
         if (!this.has(slot, 'alarm')) return;
         for (const p of this.players) {
-          if (p.slot === slot) continue;
+          if (p.team === slot) continue;
           const inside = p.alive && this.nearBeacon(p, slot, C.UPGRADES.alarm.range);
           if (inside && !b.near.has(p.slot) && now > b.alarmAt) { b.alarmAt = now + C.UPGRADES.alarm.againS * 1000; this.push(['alarm', slot, p.slot]); b.near.add(p.slot); }
           else if (!inside) b.near.delete(p.slot);

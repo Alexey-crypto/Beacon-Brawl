@@ -392,8 +392,9 @@ const suites = {
     let slow = 999; for (let i = 0; i < 3 && slow >= 250; i++) slow = await a.evaluate(() => new Promise(r => { let worst = 0, l = performance.now(), end = l + 9000; const f = () => { const t = performance.now(); worst = Math.max(worst, t - l); l = t; t < end ? requestAnimationFrame(f) : r(Math.round(worst)); }; requestAnimationFrame(f); }));
     check(slow < 250, 'the game keeps running smoothly while it crumbles (longest frame ' + slow + ' ms)');
     await jump(720 + 17 * 4 + 1); await sleep(2500); await shot(a, 'endgame-crumble');
+    // (The edge moves every 4 seconds. Right at that moment one screen can be a little earlier: then look again.)
     const left = await all(() => { const m = BB.game.match; let beyond = 0; const n = [0, 0]; m.world.forEach((x, y, z) => { if (Math.hypot(x, z) > m.edge) beyond++; if (z < -13) n[0]++; if (z > 13) n[1]++; }); return { edge: m.edge, beyond, n }; });
-    check(left.every(l => l.beyond === 0 && l.n[0] === l.n[1] && l.n[0] > 500) && await same(), 'nothing is left beyond the edge, both islands lost equally much, and both screens are equal ' + JSON.stringify(left[0]));
+    check(left.every(l => l.beyond === 0 && l.n[0] === l.n[1] && l.n[0] > 500) && await until(same, 3000), 'nothing is left beyond the edge, both islands lost equally much, and both screens are equal ' + JSON.stringify(left[0]));
     check((await all(() => !BB.game.match.beaconViews.some(v => v.group.visible && Math.abs(v.group.position.z) > BB.game.match.edge + 1))).every(Boolean), 'no Beacon light hangs in the air');
     // Building beyond the edge is refused, and trees do not grow back there.
     const built = await h.evaluate(() => { const H = BB.game.host, p = H.players[0], e = H.edge; p.inv.blocks.cube = 5; const was = p.pos; p.pos = [0.5, 1, -e + 1, 0]; H.world.set(0, 0, -e, 52); const id = BB.PLACE_SHAPES[0].block; H.place(p, 0, 0, -e - 1, id); const no = H.world.get(0, 0, -e - 1); H.world.set(0, 0, -e, 0); p.pos = was; const grow = [...H.respawns.values()].some(r => Math.hypot(r.x, r.z) > e); return { no, left: p.inv.blocks.cube, grow }; });
@@ -560,6 +561,72 @@ const suites = {
     check(!errors.length, 'no errors ' + [...new Set(errors)].slice(0, 5).join(' | '));
   },
 
+  // 2v2 in 4 windows: partners share an island and a Beacon, cannot hurt each other, and win together.
+  async doubles(b) {
+    const { pages, errors, all } = await endWindows(b, 4, 'doubles', async (pages, all) => {
+      check(await until(async () => (await all(() => !!BB.game.lobby.pending)).every(Boolean), 8000), 'the 4th player on the green pad starts the countdown');
+      await until(async () => (await all(() => /Your partner is/.test(document.getElementById('bannerSub').textContent))).every(Boolean), 4000);
+      const said = await all(() => (document.getElementById('bannerSub').textContent.match(/partner is (\w+)/) || [])[1]);
+      check(said.join() === 'Player_1,Player_0,Player_3,Player_2', 'everybody is told who their partner is: ' + said.join(', '));
+      await shot(pages[0], 'doubles-countdown');
+    });
+    const h = await hostOf(pages), wait = ms => sleep(ms);
+    const order = await all(() => BB.game.match.mySlot); check(order.join() === '0,1,2,3', 'the first two on the pad are Blue, the next two Green');
+    const at = await all(() => { const m = BB.game.match, P = m.player.box; return { n: m.beacons.length, team: m.myTeam, x: P.x, z: P.z, stuck: m.world.boxBlocked(P.x, P.y + .05, P.z, .3, 1.75), far: Math.hypot(P.x - m.map.islands[m.myTeam].cx, P.z - m.map.islands[m.myTeam].cz) }; });
+    check(at.every(a => a.n === 2 && !a.stuck && a.far < 15) && [0, 2].every(i => { const d = Math.hypot(at[i].x - at[i + 1].x, at[i].z - at[i + 1].z); return d > 1 && d < 3; }), '2 islands with 2 Beacons, partners appear next to each other and nobody is stuck');
+    check(await h.evaluate(() => BB.game.host.fair.ok), 'both islands are equal');
+    const cards = await pages[1].evaluate(() => [...document.querySelectorAll('.bcn')].map(c => [...c.querySelectorAll('.bn span')].map(e => e.textContent).join('+') + (c.classList.contains('me') ? '*' : '')).join(' '));
+    check(cards === 'Player_0+Player_1 (you)* Player_2+Player_3', 'one card for each Beacon, with both names: ' + cards); await shot(pages[1], 'doubles-start');
+    // Put everybody close together on the middle island: 0 and 1 are partners, 2 is an enemy.
+    const place = (i, x, z) => pages[i].evaluate(([x, z]) => { const m = BB.game.match; m.player.teleport(x + .5, 30, z + .5, 0); m.player.vel && (m.player.vel.y = 0); }, [x, z]);
+    await h.evaluate(() => { const H = BB.game.host; for (let x = -4; x <= 4; x++) for (let z = -4; z <= 4; z++) { H.world.set(x, 29, z, BB.B.STONE); H.push(['b', x, 29, z, BB.B.STONE]); } H.flush(); }); await wait(500);
+    const meet = async () => { await place(0, 0, 0); await place(1, 1, 0); await place(2, 0, 1); await place(3, 3, 3); await wait(700); }, hp = () => h.evaluate(() => BB.game.host.players.map(p => p.hp)); await meet();
+    await pages[0].evaluate(() => { BB.game.match.request('hitp', 1); }); await wait(700); const one = await hp(); await pages[0].evaluate(() => { BB.game.match.request('hitp', 2); }); await wait(500); const two = await hp();
+    check(one[1] === 20 && two[1] === 20 && two[2] < 20, 'you cannot hurt your partner, but you can hurt the others: ' + two.join(' ')); await meet();
+    const before = await all(() => [BB.game.match.player.box.x, BB.game.match.player.box.z]);
+    await h.evaluate(() => { const H = BB.game.host, p = H.players[0]; H.burst({ nr: 9, by: p, p: [1, 31, 1], v: [0, -5, 0] }); H.flush(); }); await wait(900);
+    const after = await all(() => [BB.game.match.player.box.x, BB.game.match.player.box.z]), moved = after.map((a, i) => +Math.hypot(a[0] - before[i][0], a[1] - before[i][1]).toFixed(1));
+    check(moved[0] < .2 && moved[1] < .2 && moved[2] > .8, 'a Gust orb does not push you or your partner: ' + moved.join(' '));
+    const aimAt = i => pages[0].evaluate(async i => { const m = BB.game.match, P = m.player, q = m.players[i].av.position; P.box.x = 0.5; P.box.z = 0.5; P.firstPerson = true; let hits = 0; for (let k = 0; k < 20; k++) { P.camYaw = Math.atan2(-(q.x - P.box.x), -(q.z - P.box.z)); P.camPitch = 0.1; await new Promise(r => requestAnimationFrame(r)); const t = m.aim(); if (t && t.kind === 'player') hits++; } return hits; }, i);
+    await meet(); const aimed = await aimAt(1), foe = await aimAt(2);
+    check(aimed === 0 && foe > 5, 'aiming at your partner does nothing, so you can hit through them');
+    // The shop and the Beacon belong to both.
+    await h.evaluate(() => { const H = BB.game.host; for (const i of [0, 1]) { H.players[i].inv.lum = 20; H.players[i].inv.ag = 20; H.pushInv(H.players[i]); } H.flush(); });
+    await Promise.all([0, 1].map(i => pages[i].evaluate(() => { const m = BB.game.match, s = m.myIsland().shop; m.player.teleport(s[0], 1, s[2] + (m.myIsland().cz < 0 ? 1.5 : -1.5), 0); }))); await wait(600);
+    await pages[1].evaluate(() => BB.game.match.buy('heal')); await pages[0].evaluate(() => BB.game.match.buy('sword')); await wait(700);
+    check((await all(() => BB.game.match.beacons.map(b => !!b.up.heal).join())).every(v => v === 'true,false'), 'an upgrade one partner buys counts for both');
+    const own = await pages[0].evaluate(async () => { const m = BB.game.match, c = m.myIsland().beacon; m.player.teleport(c[0] + .5, c[1] + 2, c[2] + .5, 0); await new Promise(r => setTimeout(r, 400)); m.request('mine', ...c); await new Promise(r => setTimeout(r, 500)); return m.beacons[0].hp === BB.CONFIG.BEACON_HP; });
+    check(own, 'nobody can break the Beacon of their own team');
+    // Green loses its Beacon, then its players one after the other.
+    const ko = async i => { await h.evaluate(i => { const H = BB.game.host, p = H.players[i]; H.hurt(p, H.players[1], 99, 0, 0, 0); H.flush(); }, i); await wait(500); };
+    await ko(3); check(await until(() => h.evaluate(() => BB.game.host.players[3].alive), 7000), 'with a Beacon you come back');
+    await h.evaluate(() => { const H = BB.game.host, b = H.beacons[1], c = H.map.islands[1].beacon, p = H.players[1]; b.hp = 1; p.pos = [c[0] + .5, c[1] + 1, c[2] + .5, 0]; p.nextHit = 0; H.hitBeacon(p, 1); H.flush(); }); await wait(500);
+    check((await all(() => BB.game.match.beacons[1].broken)).every(Boolean) && await pages[2].locator('#bannerTitle').textContent() === 'Your Beacon is broken!' && await pages[3].locator('#bannerTitle').textContent() === 'Your Beacon is broken!', 'when the Beacon breaks, both partners are told');
+    await ko(2); check(!(await all(() => BB.game.match.over)).some(Boolean) && /Player_3 is still in/.test(await pages[2].locator('#bannerSub').textContent()), 'one partner out: the match goes on, and you are told to stay');
+    await shot(pages[3], 'doubles-one-left');
+    await ko(3); check(await until(async () => (await all(() => BB.game.match.over)).every(Boolean), 5000), 'both out: the match is over');
+    const titles = await all(() => document.getElementById('bannerTitle').textContent); check(titles.join('|') === 'Your team wins!|Your team wins!|Blue team wins!|Blue team wins!', 'both winners win: ' + titles.join(' | ')); await shot(pages[0], 'doubles-win');
+    check(!errors.length, 'no errors ' + [...new Set(errors)].slice(0, 4).join(' | '));
+  },
+
+  // 2v2: the host leaves in the middle, their partner plays on, and the endgame counts the health of both.
+  async doubles2(b) {
+    const { pages, errors, jump, stand } = await endWindows(b, 4, 'doubles'), h0 = await hostOf(pages), i0 = pages.indexOf(h0), mate = pages[i0 ^ 1];
+    await h0.evaluate(() => { const H = BB.game.host; H.beacons[0].up.alarm = true; H.push(['up', 0, 'alarm']); H.beacons[1].hp = 77; H.push(['bcn', 1, 77, 0, 0, -1]); H.flush(); }); await sleep(500); await h0.close();
+    const rest = pages.filter(p => p !== h0), all = fn => Promise.all(rest.map(p => p.evaluate(fn)));
+    check(await until(async () => (await all(() => !!BB.game.host)).some(Boolean), 15000), 'somebody else takes over'); const h = await hostOf(rest);
+    check(await h.evaluate(() => { const H = BB.game.host; return H.players.map(p => p.team).join() === '0,0,1,1' && H.beacons[0].up.alarm && H.beacons[1].hp === 77; }), 'the teams and Beacons stay as they were');
+    check(await until(() => h.evaluate(i => BB.game.host.players[i].out, i0), 12000) && !(await all(() => BB.game.match.over)).some(Boolean) && await mate.evaluate(() => BB.game.match.players[BB.game.match.mySlot].alive), 'the partner of the one who left plays on alone');
+    // The very last ground: one player with 15 against two with 9 and 8 together.
+    await jump(720 + 50 * 4 + 20); await Promise.all(rest.map((p, i) => stand(p, i * 2 - 2, 3))); await sleep(500);
+    const team = await mate.evaluate(() => BB.game.match.myTeam);
+    await h.evaluate(t => { const H = BB.game.host; let k = 0; for (const p of H.players) if (!p.out) { p.hp = p.team === t ? 15 : [9, 8][k++]; p.lastDamageAt = Date.now() + 1e6; H.push(['hp', p.slot, p.hp]); } H.flush(); }, team);
+    await jump(720 + 50 * 4 + 45 + 7 * 5 + 1);
+    check(await until(async () => (await all(() => BB.game.match.over)).every(Boolean), 9000), 'the match ends on the last ground');
+    const titles = await all(() => [BB.game.match.myTeam, document.getElementById('bannerTitle').textContent]); check(titles.every(([t, s]) => t === team ? /team wins!$/.test(s) && s !== 'Your team wins!' : s === 'Your team wins!'), 'partners count together: 9 + 8 beats 15 ' + JSON.stringify(titles));
+    check(!errors.length, 'no errors ' + [...new Set(errors)].slice(0, 4).join(' | '));
+  },
+
   // Pages where nobody else can join: the pads say so, and you never wait in a queue.
   async offline(b) {
     const errors = [], open = async (url, before, size) => {
@@ -667,7 +734,7 @@ const suites = {
 
 // Windows of the normal version, in a match of this mode, with helpers to skip time.
 const hostOf = async pages => pages[(await Promise.all(pages.map(p => p.evaluate(() => !!BB.game.host)))).indexOf(true)];
-async function endWindows(b, n, mode) {
+async function endWindows(b, n, mode, waiting) {
   const ctx = await b.newContext({ viewport: { width: 900, height: 600 } }), errors = [], pages = [];
   for (let i = 0; i < n; i++) {
     const p = await ctx.newPage(); pages.push(p); p.on('pageerror', e => errors.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/pointer lock|favicon|404/i.test(m.text())) errors.push(m.text()); });
@@ -675,6 +742,7 @@ async function endWindows(b, n, mode) {
   }
   for (const p of pages) { await p.evaluate(m => BB.game.lobby.joinQueue(m), mode); await sleep(60); }
   const all = fn => Promise.all(pages.map(p => p.evaluate(fn)));
+  if (waiting) await waiting(pages, all);
   check(await until(async () => (await all(() => !!(BB.game.match && BB.game.match.started && BB.game.match.players.every(p => p.alive)))).every(Boolean), 40000), 'a match with ' + n + ' players starts');
   // Set the match clock of the host to s seconds; the other screens follow by themselves.
   const jump = async s => { const h = await hostOf(pages.filter(p => !p.isClosed())); await h.evaluate(s => { const H = BB.game.host; H.startedAt = Date.now() - s * 1000; H.clockAt = 0; }, s); await sleep(400); };

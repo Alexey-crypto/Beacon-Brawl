@@ -1,7 +1,7 @@
 // =============================================================================
 // lobbymap.js — builds the 3D LOBBY hub island (about 52 blocks wide):
 // a stone-brick plaza ringed by grass and trees, a climbable center Beacon,
-// five mode portals in a half circle (Duels and Normal are open), two
+// five mode portals in a half circle (Duels, Normal and Doubles are open), two
 // parkour courses (an easy one ending at a gold trophy and a harder Sky course
 // ending at a teal trophy), a fountain, lamp posts that glow at night, and a
 // border wall around the edge.
@@ -9,16 +9,23 @@
 (function () {
   const B = BB.B;
 
-  // Mode portals. `open` modes can be played; n = how many real players a match needs.
+  // Mode portals. `open` modes can be played; n = how many real players a match needs,
+  // teams = how many islands (and Beacons) there are. So n / teams players share one island.
   BB.MODES = [
-    { id: 'duels',   name: 'Duels',   tag: '1v1',     n: 2,  color: 0xff5a5a, css: '#ff8a8a', open: true },
-    { id: 'normal',  name: 'Normal',  tag: '1v1v1v1', n: 4,  color: 0x5ab4ff, css: '#8acbff', open: true },
-    { id: 'doubles', name: 'Doubles', tag: '2v2v2v2', n: 8,  color: 0x5adf7a, css: '#8af0a0', open: false },
-    { id: 'trios',   name: 'Trios',   tag: '3v3v3v3', n: 12, color: 0xffd24a, css: '#ffe07a', open: false },
-    { id: 'squads',  name: 'Squads',  tag: '4v4v4v4', n: 16, color: 0xc08aff, css: '#d4b0ff', open: false },
+    { id: 'duels',   name: 'Duels',   tag: '1v1',     n: 2,  teams: 2, color: 0xff5a5a, css: '#ff8a8a', open: true },
+    { id: 'normal',  name: 'Normal',  tag: '1v1v1v1', n: 4,  teams: 4, color: 0x5ab4ff, css: '#8acbff', open: true },
+    { id: 'doubles', name: 'Doubles', tag: '2v2',     n: 4,  teams: 2, color: 0x5adf7a, css: '#8af0a0', open: true },
+    { id: 'trios',   name: 'Trios',   tag: '3v3v3v3', n: 12, teams: 4, color: 0xffd24a, css: '#ffe07a', open: false },
+    { id: 'squads',  name: 'Squads',  tag: '4v4v4v4', n: 16, teams: 4, color: 0xc08aff, css: '#d4b0ff', open: false },
   ];
   // Find a mode that can be played by its id (undefined if there is none).
   BB.openMode = (id) => BB.MODES.find(m => m.id === id && m.open);
+  // The mode of a match (Normal if it does not say, for example in practice).
+  BB.modeOf = (id) => BB.MODES.find(m => m.id === id) || BB.MODES[1];
+  // How many players share one island, and which team a player is in: the
+  // first two who queued are Blue, the next two are Green.
+  BB.teamSize = (id) => { const m = BB.modeOf(id); return m.n / m.teams; };
+  BB.teamOf = (id, slot) => Math.floor(slot / BB.teamSize(id));
 
   BB.buildLobby = function (world, scene, sky) {
     const rnd = BB.util.rng(41);

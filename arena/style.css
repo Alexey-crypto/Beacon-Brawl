@@ -58,7 +58,10 @@ body[data-scene=match] #net{top:auto;bottom:12px;left:12px;transform:none}
 .bcn.out{opacity:.45}
 .bcn.alert{animation:alert .5s 3}
 @keyframes alert{50%{background:rgba(255,80,80,.45)}}
-.bn{display:flex;align-items:center;gap:6px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bn{display:flex;align-items:center;gap:6px;font-weight:700;white-space:nowrap}
+.bn span{overflow:hidden;text-overflow:ellipsis}
+.bn em{margin-left:auto;font:400 11px "Red Hat Text",sans-serif;color:#ffb3b3}
+.bn.gone span{text-decoration:line-through;opacity:.55}
 .bn i{width:10px;height:10px;border-radius:2px;background:var(--t);box-shadow:0 0 8px var(--t);flex:none}
 .bar{position:relative;height:6px;border-radius:3px;background:#2a2550;margin:5px 0 3px;overflow:visible}
 .bar div{height:100%;border-radius:3px;background:var(--t)}

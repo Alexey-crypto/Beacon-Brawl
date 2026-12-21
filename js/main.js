@@ -120,7 +120,7 @@
     loadProfile();
     $('name').value = profile.name || '';
     drawChoices();
-    $('titleNote').textContent = window.claude ? 'Everyone who has this page open right now can join you.' : 'Local test mode: open this page in 2 windows on this computer for a 1v1, or 4 for Normal.';
+    $('titleNote').textContent = window.claude ? 'Everyone who has this page open right now can join you.' : 'Local test mode: open this page in 2 windows on this computer for a 1v1, or 4 for Normal or 2v2.';
     if (BB.arena) BB.arena.titleScreen();   // IU Arena version only
     // A plain button instead of a web form: some sites that show games inside
     // a frame switch forms off, and then a form button does nothing.

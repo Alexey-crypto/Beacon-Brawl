@@ -73,9 +73,12 @@
       this.view = new BB.WorldView(this.world, this.scene);
       this.me = info.players.find(p => p.peer === BB.net.myPeer);
       this.mySlot = this.me ? this.me.slot : -1;
+      // My team = the number of my island and my Beacon. Without partners it is the same as my slot.
+      this.teamSize = BB.teamSize(info.mode);
+      this.myTeam = this.me ? BB.teamOf(info.mode, this.mySlot) : -1;
 
       // What this screen knows about every player and Beacon (a mirror of the host).
-      this.players = info.players.map(p => ({ ...p, hp: C.MAX_HP, armor: 0, inv: BB.emptyInv(), alive: false, out: false, drinkAt: 0, av: null, target: null, flags: 0, held: 'hand' }));
+      this.players = info.players.map(p => ({ ...p, team: BB.teamOf(info.mode, p.slot), hp: C.MAX_HP, armor: 0, inv: BB.emptyInv(), alive: false, out: false, drinkAt: 0, av: null, target: null, flags: 0, held: 'hand' }));
       this.beacons = this.map.islands.map(() => ({ hp: C.BEACON_HP, shield: 0, broken: false, up: {} }));
       this.beaconViews = this.map.islands.map(isl => new BB.BeaconView(this.scene, this.sky, isl.beacon, BB.TEAMS[isl.slot].color));
       // Middle island glow (Lumite).
@@ -87,14 +90,14 @@
       this.midCrystal.position.set(0.5, 4.2, 0.5); this.scene.add(this.midCrystal);
 
       for (const p of this.players) {
-        p.av = BB.makeAvatar({ body: p.body, color: p.color, team: BB.TEAMS[p.slot].color, teamCss: BB.TEAMS[p.slot].css, name: p.name });
+        p.av = BB.makeAvatar({ body: p.body, color: p.color, team: BB.TEAMS[p.team].color, teamCss: BB.TEAMS[p.team].css, name: p.name });
         p.av.visible = false;
         this.scene.add(p.av);
       }
       // Your own character uses the same model, without the name tag.
       this.player = new BB.LocalPlayer(this.world, game.camera);
-      const home = this.map.islands[Math.max(0, this.mySlot)];
-      this.player.teleport(home.spawn[0], home.spawn[1], home.spawn[2], home.faceYaw);
+      const home = this.map.islands[Math.max(0, this.myTeam)];
+      this.player.teleport(...this.spawnSpot(Math.max(0, this.mySlot)), home.faceYaw);
       this.player.frozen = true;
       if (this.me) { const mine = this.players[this.mySlot]; mine.av.userData.parts.label.visible = false; mine.av.visible = true; }
 
@@ -153,6 +156,11 @@
       this.room.presence({ rq: this.rq, p: this.posArr(), h: this.held() });
     }
 
+    // Where this player appears on their island.
+    spawnSpot(slot) { const all = this.map.islands[BB.teamOf(this.info.mode, slot)].spawns; return all[slot % all.length]; }
+    // Is this player my partner?
+    partner(p) { return p.slot !== this.mySlot && p.team === this.myTeam; }
+
     // Seconds since the match started.
     elapsed() { return this.started ? (performance.now() - this.startedAt) / 1000 : 0; }
     // The host shares the match time now and then: follow it.
@@ -195,7 +203,7 @@
     }
 
     apply(ev) {
-      const t = ev[0], me = this.mySlot;
+      const t = ev[0], me = this.mySlot, mine = this.myTeam;   // Beacons are counted by team, players by slot
       const team = s => BB.TEAMS[s] ? BB.TEAMS[s] : { name: '?', css: '#fff' };
       const nameOf = s => this.players[s] ? this.players[s].name : 'Someone';
       switch (t) {
@@ -235,7 +243,7 @@
         case 'hp': {
           const p = this.players[ev[1]]; if (!p) break;
           if (ev[1] === me && ev[2] > p.hp && this.started) BB.audio.play('heal');
-          p.hp = ev[2]; if (ev[1] === me) BB.hud.updateHealth(this);
+          p.hp = ev[2]; if (ev[1] === me) BB.hud.updateHealth(this); else if (this.partner(p)) BB.hud.updateBeacons(this);
           break;
         }
         case 'hit': {
@@ -253,7 +261,7 @@
           const who = nameOf(s);
           let text = cause === 'left' ? who + ' left the match' : by >= 0 ? nameOf(by) + ' knocked out ' + who : cause === 'void' ? who + ' fell into the void' : who + ' was knocked out';
           if (out && cause !== 'left') text += ' — eliminated';
-          BB.hud.feed(text, team(s).css);
+          BB.hud.feed(text, team(p.team).css);
           if (s !== me) BB.audio.play(out && cause !== 'left' ? 'eliminated' : 'koOther', 0.6);
           if (paid && by === me) {   // your reward
             BB.hud.toast('Knockout! ' + BB.RESOURCES.filter(r => C.KO_REWARD[r.id]).map(r => '+' + C.KO_REWARD[r.id] + ' ' + r.name).join(', ')); BB.audio.play('reward');
@@ -262,7 +270,8 @@
             BB.audio.play('ko');
             if (out) BB.audio.play('eliminated');
             this.player.frozen = true; this.closeShop();
-            if (out) BB.hud.banner('You are out', 'Your Beacon is broken. Watch the rest of the match.', 0);
+            const still = this.players.find(q => this.partner(q) && !q.out);
+            if (out) BB.hud.banner('You are out', still ? still.name + ' is still in. Stay and watch: if your team wins, you win too.' : 'Your Beacon is broken. Watch the rest of the match.', 0);
             else { this.deadUntil = performance.now() + C.RESPAWN_DELAY_S * 1000; BB.hud.banner('Knocked out', 'Your Beacon is lit, so you come back soon', 0); }
           }
           BB.hud.updateBeacons(this);
@@ -271,13 +280,13 @@
         case 'spawn': {
           const p = this.players[ev[1]]; if (!p) break;
           p.alive = true; p.hp = C.MAX_HP; p.drinkAt = 0;
-          const isl = this.map.islands[ev[1]];
-          p.target = [isl.spawn[0], isl.spawn[1], isl.spawn[2], isl.faceYaw]; p.av.position.set(...isl.spawn);
+          const isl = this.map.islands[p.team], at = this.spawnSpot(p.slot);
+          p.target = [...at, isl.faceYaw]; p.av.position.set(...at);
           if (ev[1] === me) {
             // Somebody built on your spawn? Then you appear on top of it, never inside.
-            let y = isl.spawn[1];
-            while (y < 40 && this.world.boxBlocked(isl.spawn[0], y, isl.spawn[2], 0.3, C.STAND_HEIGHT)) y++;
-            this.player.teleport(isl.spawn[0], y, isl.spawn[2], isl.faceYaw);
+            let y = at[1];
+            while (y < 40 && this.world.boxBlocked(at[0], y, at[2], 0.3, C.STAND_HEIGHT)) y++;
+            this.player.teleport(at[0], y, at[2], isl.faceYaw);
             this.player.frozen = false; this.voidSent = false; this.deadUntil = 0;
             BB.audio.play('respawn');
             BB.hud.banner(null); BB.hud.updateHealth(this);
@@ -289,18 +298,18 @@
         case 'bcn': {
           const [, s, hp, shield, broken, by] = ev, b = this.beacons[s]; if (!b) break;
           const wasBroken = b.broken, hadShield = b.shield > 0;
-          if (shield > 0 && !hadShield) BB.audio.play('shield', s === me ? 1 : 0.4);
+          if (shield > 0 && !hadShield) BB.audio.play('shield', s === mine ? 1 : 0.4);
           b.hp = hp; b.shield = shield; b.broken = !!broken;
           this.beaconViews[s].set(hp / C.BEACON_HP, shield, b.broken);
           if (b.broken && !wasBroken) {
             if (by === -2) BB.hud.feed(team(s).name + ' Beacon faded out', team(s).css);
             else BB.hud.feed(team(s).name + ' Beacon was broken' + (by >= 0 ? ' by ' + nameOf(by) : '') + '!', team(s).css);
             BB.audio.play('broken');
-            if (s === me) BB.hud.banner(by === -2 ? 'Your Beacon faded out!' : 'Your Beacon is broken!', 'No more respawns. Stay on your feet.', 3500);
-          } else if (by >= 0 && s === me) { BB.hud.alertBeacon(); BB.audio.play('beacon'); }
+            if (s === mine) BB.hud.banner(by === -2 ? 'Your Beacon faded out!' : 'Your Beacon is broken!', 'No more respawns. Stay on your feet.', 3500);
+          } else if (by >= 0 && s === mine) { BB.hud.alertBeacon(); BB.audio.play('beacon'); }
           else if (by >= 0 && by === me) BB.audio.play('beacon');
           BB.hud.updateBeacons(this);
-          if (s === me && this.shopOpen) BB.hud.renderShop(this);
+          if (s === mine && this.shopOpen) BB.hud.renderShop(this);
           break;
         }
         case 'throw': {   // a Gust orb
@@ -326,19 +335,19 @@
           const b = this.beacons[ev[1]]; if (!b || !C.UPGRADES[ev[2]] || b.up[ev[2]]) break;
           b.up[ev[2]] = true;
           this.beaconViews[ev[1]].setUpgrades(b.up);
-          BB.audio.play('upgrade', ev[1] === me ? 1 : 0.4);
-          if (ev[1] !== me) BB.hud.feed(team(ev[1]).name + ' upgraded their Beacon', team(ev[1]).css);
+          BB.audio.play('upgrade', ev[1] === mine ? 1 : 0.4);
+          if (ev[1] !== mine) BB.hud.feed(team(ev[1]).name + ' upgraded their Beacon', team(ev[1]).css);
           BB.hud.updateBeacons(this);
-          if (ev[1] === me && this.shopOpen) BB.hud.renderShop(this);
+          if (ev[1] === mine && this.shopOpen) BB.hud.renderShop(this);
           break;
         }
-        case 'alarm':   // only the owner hears it
-          if (ev[1] !== me) break;
+        case 'alarm':   // only the owners hear it
+          if (ev[1] !== mine) break;
           BB.hud.toast('Alarm: ' + nameOf(ev[2]) + ' is near your Beacon!'); BB.hud.alertBeacon(); BB.audio.play('alarm');
           break;
         case 'start':
           this.started = true; this.startedAt = performance.now();
-          BB.hud.banner('Go!', this.info.practice ? 'Practice alone: mine, build, shop and cross to the other islands.' : this.info.mode === 'duels' ? 'Break the other Beacon, then knock the other player out.' : 'Break the other Beacons. Last one standing wins.', this.info.practice ? 3500 : 2200);
+          BB.hud.banner('Go!', this.info.practice ? 'Practice alone: mine, build, shop and cross to the other islands.' : this.info.mode === 'duels' ? 'Break the other Beacon, then knock the other player out.' : this.teamSize > 1 ? 'Break the other team\'s Beacon, then knock both players out.' : 'Break the other Beacons. Last one standing wins.', this.info.practice ? 3500 : 2200);
           BB.audio.play('go');
           break;
         case 'edge': {   // the map crumbled
@@ -355,9 +364,9 @@
         }
         case 'win': {
           this.over = true; this.player.frozen = true; this.closeShop();
-          const s = ev[1];
-          if (s === me) { BB.hud.banner('You win!', 'Last player standing', 0); BB.audio.play('win'); }
-          else if (s >= 0) { BB.hud.banner(nameOf(s) + ' wins!', team(s).name + ' island is the last one standing', 0); BB.audio.play('lose'); }
+          const s = ev[1], who = this.players.filter(p => p.team === s).map(p => p.name), pair = this.teamSize > 1;   // s = the winning team
+          if (s >= 0 && s === mine) { BB.hud.banner(pair ? 'Your team wins!' : 'You win!', pair ? who.join(' and ') + ' are the last team standing' : 'Last player standing', 0); BB.audio.play('win'); }
+          else if (s >= 0) { BB.hud.banner((pair ? team(s).name + ' team' : who[0]) + ' wins!', pair ? who.join(' and ') + ' are the last team standing' : team(s).name + ' island is the last one standing', 0); BB.audio.play('lose'); }
           else { BB.hud.banner('It is a draw!', 'Equal health on the very last ground', 0); BB.audio.play('lose'); }
           this.returnAt = performance.now() + C.RETURN_TO_LOBBY_S * 1000;
           break;
@@ -437,8 +446,8 @@
       let best = null;
       // Other players first.
       const tmp = new THREE.Vector3(), box = new THREE.Box3();
-      for (const p of this.players) {
-        if (p.slot === this.mySlot || !p.alive || !p.av.visible) continue;
+      for (const p of this.players) {   // (you hit right through your partner)
+        if (p.team === this.myTeam || !p.alive || !p.av.visible) continue;
         const a = p.av.position;
         box.min.set(a.x - 0.45, a.y, a.z - 0.45); box.max.set(a.x + 0.45, a.y + 1.95, a.z + 0.45);
         if (this.ray.ray.intersectBox(box, tmp) && tmp.distanceTo(head) <= C.REACH - 0.6) {
@@ -454,7 +463,7 @@
       return best;
     }
 
-    myIsland() { return this.map.islands[this.mySlot]; }
+    myIsland() { return this.map.islands[this.myTeam]; }
     nearShop() {
       if (this.mySlot < 0) return false;
       const s = this.myIsland().shop, b = this.player.box;
@@ -477,7 +486,7 @@
       const hit = this.world.raycast(o.x, o.y, o.z, d.x, d.y, d.z, back + 40), spot = new THREE.Vector3(), box = new THREE.Box3();
       let dist = hit ? hit.dist : Infinity;
       for (const p of this.players) {
-        if (p.slot === this.mySlot || !p.alive || !p.av.visible) continue;
+        if (p.team === this.myTeam || !p.alive || !p.av.visible) continue;
         const a = p.av.position; box.min.set(a.x - 0.6, a.y - 0.2, a.z - 0.6); box.max.set(a.x + 0.6, a.y + 2, a.z + 0.6);
         if (this.ray.ray.intersectBox(box, spot)) dist = Math.min(dist, spot.distanceTo(o));
       }
@@ -652,14 +661,14 @@
       this.sky.update(this.game.camera, out || this.over ? new THREE.Vector3(0, 0, 0) : new THREE.Vector3(P.box.x, P.box.y, P.box.z));
       // Sounds: where your ears are, nature around you, your heartbeat when
       // you are nearly knocked out, and music that gets more exciting when
-      // only two players are left.
+      // only two players (or teams) are left.
       const cam = this.game.camera.position;
       BB.audio.listener = (out || this.over) ? [cam.x, cam.y, cam.z] : [P.box.x, P.box.y + 1.5, P.box.z];
       BB.audio.ambient(dt, this.world, this.sky.night);
       if (alive && this.started && this.players[this.mySlot].hp <= 6 && now > (this.nextBeat || 0)) { this.nextBeat = now + 1100; BB.audio.play('heartbeat'); }
-      const standing = this.players.filter(p => !p.out).length;
-      // In a duel there are always two, so there it starts when a Beacon breaks.
-      const finale = standing <= 2 && !this.info.practice && (this.players.length > 2 || this.beacons.some(b => b.broken)) || !['calm', 'soon'].includes(this.stage);
+      const standing = new Set(this.players.filter(p => !p.out).map(p => p.team)).size;
+      // With two teams there are always two, so there it starts when a Beacon breaks.
+      const finale = standing <= 2 && !this.info.practice && (this.beacons.length > 2 || this.beacons.some(b => b.broken)) || !['calm', 'soon'].includes(this.stage);
       BB.music.setLevel(!this.started || this.over ? 0 : finale ? 2 : 1);
       this.view.update();
       BB.hud.tick(this, now);
