@@ -121,6 +121,7 @@
       this.startedAt = 0; this.edge = Infinity; this.stage = 'calm';
       this.edgeView = new BB.EdgeView(this.scene);
       this.bits = new BB.Bits(this.scene, this.world);
+      this.gusts = new BB.GustView(this.scene, this.world); this.nextThrow = 0; this.oreSp = 1;
 
       this.unsubs = [
         room.on('ev', m => { if (this.fromHost(m.peer)) this.onBatch(m.data); }),
@@ -172,7 +173,7 @@
       if (!v || typeof v !== 'object') return inv;
       for (const r of BB.RESOURCES) inv[r.id] = n(v[r.id]);
       for (const b in inv.blocks) inv.blocks[b] = n(v.blocks && v.blocks[b]);
-      inv.tea = Math.min(C.TEA.MAX, n(v.tea));
+      inv.tea = Math.min(C.TEA.MAX, n(v.tea)); inv.gust = Math.min(C.GUST.MAX, n(v.gust));
       for (const t of ['sword', 'pickaxe', 'push']) inv[t] = v[t] === true;
       return inv;
     }
@@ -302,6 +303,16 @@
           if (s === me && this.shopOpen) BB.hud.renderShop(this);
           break;
         }
+        case 'throw': {   // a Gust orb
+          if (!ev.slice(1).every(Number.isFinite)) break;
+          this.gusts.start(ev[1], ev.slice(3, 6), ev.slice(6, 9));
+          BB.audio.at('throw', ev[3], ev[4], ev[5], 0, 20);
+          break;
+        }
+        case 'burst':
+          if (!ev.slice(1).every(Number.isFinite)) break;
+          this.gusts.end(ev[1], ev[2], ev[3], ev[4]); BB.audio.at('gust', ev[2], ev[3], ev[4], 0, 34);
+          break;
         case 'drink': {   // Ember tea
           const p = this.players[ev[1]]; if (!p) break;
           p.drinkAt = ev[2] === 1 ? performance.now() : 0;
@@ -454,6 +465,27 @@
     buy(id) { this.request('buy', id); }
     // Is this player drinking tea right now? (The extra second: in case the end was never reported.)
     drinking(slot) { const p = this.players[slot]; return !!p && p.drinkAt > 0 && performance.now() - p.drinkAt < (C.TEA.DRINK_S + 1) * 1000; }
+    throwGust(now) {
+      if (now < this.nextThrow) return;
+      if (!this.myInv().gust) { BB.hud.toast('No Gust orbs. Buy them at your shop'); BB.audio.play('deny'); return; }
+      this.nextThrow = now + C.GUST.COOLDOWN_S * 1000;
+      // Aim at the block or player the cross in the middle points at, from your own head. A little
+      // higher the further away it is, because the orb falls while it flies (up to about 18 blocks).
+      // Pointing at the empty sky? Then it simply goes that way.
+      this.ray.setFromCamera(new THREE.Vector2(0, 0), this.game.camera);
+      const P = this.player, o = this.ray.ray.origin, d = this.ray.ray.direction, back = P.firstPerson ? 0 : P.camDist;
+      const hit = this.world.raycast(o.x, o.y, o.z, d.x, d.y, d.z, back + 40), spot = new THREE.Vector3(), box = new THREE.Box3();
+      let dist = hit ? hit.dist : Infinity;
+      for (const p of this.players) {
+        if (p.slot === this.mySlot || !p.alive || !p.av.visible) continue;
+        const a = p.av.position; box.min.set(a.x - 0.6, a.y - 0.2, a.z - 0.6); box.max.set(a.x + 0.6, a.y + 2, a.z + 0.6);
+        if (this.ray.ray.intersectBox(box, spot)) dist = Math.min(dist, spot.distanceTo(o));
+      }
+      const sky = dist > back + 40; dist = sky ? back + 40 : Math.max(back + 2, dist);
+      const x = o.x + d.x * dist - P.box.x, y = o.y + d.y * dist - P.box.y - 1.5, z = o.z + d.z * dist - P.box.z, l = Math.hypot(x, y, z) || 1;
+      const t = Math.min(l, 18) / C.GUST.SPEED, up = sky ? 0 : C.GUST.GRAVITY * t * t / 2 * l / Math.min(l, 18);
+      this.request('throw', ...[x, y + up, z].map(v => +(v / l).toFixed(3)));
+    }
     drinkTea() {
       const p = this.players[this.mySlot];
       const no = !p.inv.tea ? 'No Ember tea. Buy it at your shop' : p.hp >= C.MAX_HP ? 'You already have full health' : '';
@@ -494,6 +526,7 @@
       // Powers and light bridge.
       const free = alive && inp.enabled && !busy;   // not while the shop is open, or your hands are busy with tea
       if (free && (inp.took('key:t') || inp.took('drink'))) this.drinkTea();
+      if (free && !P.frozen && (inp.took('key:x') || inp.took('throw'))) this.throwGust(now);
       if (free && (inp.took('key:f') || inp.took('power'))) {
         if (held === 'cu' && this.has('cu')) { if (P.tryBurst(now)) { BB.audio.play('power'); BB.hud.toast('Copper speed burst!'); } else { BB.hud.toast('Speed burst is recharging'); BB.audio.play('recharge'); } }
         else { BB.hud.toast(BB.hud.powerHint(held)); BB.audio.play('deny'); }
@@ -615,7 +648,7 @@
       this.updateEndgame(dt, alive);
       this.midCrystal.rotation.y += dt * 0.8; this.midCrystal.position.y = 4.2 + Math.sin(performance.now() / 600) * 0.25;
       // The sun's shadows follow you, or the middle of the map while you watch.
-      this.bits.update(dt);
+      this.bits.update(dt); this.gusts.update(dt);
       this.sky.update(this.game.camera, out || this.over ? new THREE.Vector3(0, 0, 0) : new THREE.Vector3(P.box.x, P.box.y, P.box.z));
       // Sounds: where your ears are, nature around you, your heartbeat when
       // you are nearly knocked out, and music that gets more exciting when
@@ -640,6 +673,9 @@
       if (!this.started || this.over || this.info.practice) { this.edgeView.update(dt, Infinity); return; }
       const g = this.end = BB.endgame(this.elapsed(), this.map);
       this.edgeView.update(dt, g.edge);
+      const sp = BB.oreSpeed(this.elapsed());
+      if (sp > this.oreSp && this.edge === Infinity) { BB.hud.feed('Ores now grow back ' + sp + 'x as fast', '#ffd23a'); BB.audio.play('grow'); }
+      this.oreSp = sp;
       if (g.stage === this.stage) return;
       this.stage = g.stage;
       const say = {
@@ -658,7 +694,7 @@
     dispose() {
       clearInterval(this.hostTimer);
       for (const u of this.unsubs) try { u(); } catch (_) {}
-      this.view.dispose();
+      this.view.dispose(); this.gusts.dispose();
       for (const t of this.crackTex) t.dispose();
       if (this.sky.sun.shadow.map) this.sky.sun.shadow.map.dispose();
       this.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (BB._water && m === BB._water.mat) return; if (m.map && m.map !== BB._atlas.map) m.map.dispose(); m.dispose(); }); });

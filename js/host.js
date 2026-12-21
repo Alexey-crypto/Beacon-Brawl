@@ -18,6 +18,8 @@
 //  ['hp', slot, hp]                    a player's health changed
 //  ['hit', slot, kx, ky, kz, bySlot]   a player was hit (with knockback)
 //  ['ko', slot, bySlot, out, cause, paid]   a player was knocked out (out=1: eliminated, paid=1: bySlot got the reward)
+//  ['throw', nr, slot, x, y, z, vx, vy, vz]   a Gust orb flies (every screen draws the same path)
+//  ['burst', nr, x, y, z]              Gust orb number nr bursts here
 //  ['drink', slot, state]              Ember tea: 1 = starts drinking, 2 = finished, 0 = stopped (the tea is kept)
 //  ['spawn', slot]                     a player (re)spawned at home
 //  ['bcn', slot, hp, shield, broken, bySlot]   a Beacon changed
@@ -29,7 +31,7 @@
 // =============================================================================
 (function () {
   const C = BB.CONFIG, B = BB.B;
-  const emptyInv = () => ({ wood: 0, cu: 0, ag: 0, au: 0, cr: 0, lum: 0, tea: 0, blocks: { cube: 0, round: 0, capsule: 0, ramp: 0, half: 0, copper: 0, silver: 0, crystal: 0 }, sword: false, pickaxe: false, push: false });
+  const emptyInv = () => ({ wood: 0, cu: 0, ag: 0, au: 0, cr: 0, lum: 0, tea: 0, gust: 0, blocks: { cube: 0, round: 0, capsule: 0, ramp: 0, half: 0, copper: 0, silver: 0, crystal: 0 }, sword: false, pickaxe: false, push: false });
   BB.emptyInv = emptyInv;
 
   BB.Host = class {
@@ -51,13 +53,15 @@
       this.players = info.players.map(p => ({
         peer: p.peer, name: p.name, slot: p.slot,
         hp: C.MAX_HP, armor: 0, inv: emptyInv(), alive: false, out: false, respawnAt: 0,
-        lastHitBy: -1, lastHitAt: 0, lastDamageAt: 0, lastRegen: 0, nextHit: 0, nextMine: 0, dig: null, drink: 0,
+        lastHitBy: -1, lastHitAt: 0, lastDamageAt: 0, lastRegen: 0, nextHit: 0, nextMine: 0, dig: null, drink: 0, nextThrow: 0,
         pos: null, held: 'hand', present: false, ready: false, goneSince: 0, lastReq: 0,
       }));
       this.beacons = this.map.islands.map(() => ({ hp: C.BEACON_HP, shield: 0, shieldUntil: 0, broken: false, up: {}, near: new Set(), alarmAt: 0 }));
       this.seq = 1; this.logStart = 1; this.log = []; this.out = []; this.lastFlush = 0;
       this.respawns = new Map();   // cell key -> { x, y, z, id, at }
       this.bridges = [];           // { cells: [[x,y,z]...], at }
+      this.gusts = []; this.gustNr = 0;   // Gust orbs in the air
+      this.oreSp = 1;              // how many times faster ores grow back right now
       this.replayed = {};
       this.started = false; this.over = false;
       this.startedAt = 0; this.faded = 0; this.edge = Infinity; this.decideAt = 0; this.finalists = [];   // endgame
@@ -81,6 +85,8 @@
       // The match clock and the crumbled edge go on where they were.
       this.startedAt = now - mc.elapsed() * 1000; this.edge = mc.edge;
       this.faded = this.fadeSteps(mc.elapsed());
+      this.gustNr = this.gen * 100000;   // numbers the old host never used
+      if (!this.info.practice) this.oreSp = BB.oreSpeed(mc.elapsed());
       for (const p of this.players) {
         const s = mc.players[p.slot];
         Object.assign(p, { hp: s.hp, armor: s.armor, inv: JSON.parse(JSON.stringify(s.inv)), alive: s.alive, out: s.out });
@@ -192,6 +198,7 @@
       if (type === 'dig') { p.dig = { x: n(a[0]), y: n(a[1]), z: n(a[2]), at: Date.now() }; return; }   // starts breaking a tough block
       if (type === 'place') return this.place(p, n(a[0]), n(a[1]), n(a[2]), n(a[3]));
       if (type === 'hitp') return this.hitPlayer(p, n(a[0]));
+      if (type === 'throw') return this.throwGust(p, Number(a[0]) || 0, Number(a[1]) || 0, Number(a[2]) || 0);
       if (type === 'buy') return this.buy(p, String(a[0]));
       if (type === 'bridge') return this.bridge(p, Number(a[0]) || 0, Number(a[1]) || 0);
     }
@@ -243,7 +250,7 @@
       const s = kind === 'wood' ? C.WOOD_RESPAWN_S : kind === 'lumite' ? C.LUMITE_RESPAWN_S : C.ORE_RESPAWN_S;
       // The growth light of a Beacon makes its island grow back faster.
       const isl = this.map.islands.find(i => Math.hypot(x - i.cx, z - i.cz) <= i.R + 3);
-      const faster = isl && this.has(isl.slot, 'grow') ? C.UPGRADES.grow.speed : 1;
+      const faster = (isl && this.has(isl.slot, 'grow') ? C.UPGRADES.grow.speed : 1) * (kind === 'wood' ? 1 : this.oreSp);
       this.respawns.set(BB.util.key(x, y, z), { x, y, z, id, at: Date.now() + s * 1000 / faster });
     }
 
@@ -285,17 +292,65 @@
       const dx = t.pos[0] - p.pos[0], dy = t.pos[1] - p.pos[1], dz = t.pos[2] - p.pos[2];
       if (Math.hypot(dx, dy, dz) > C.REACH - 0.5) return;
       const tool = this.toolOf(p);
-      let dmg = C.DAMAGE[tool] * (1 - C.ARMOR[t.armor].protect);
-      dmg = Math.max(0.5, Math.round(dmg * 2) / 2);
       let kb = tool === 'push' ? C.KNOCKBACK.push : C.KNOCKBACK.normal;
       if (p.held === 'au' && p.inv.au > 0) kb *= C.KNOCKBACK.goldMultiplier;   // Gold power: stronger push
       const l = Math.hypot(dx, dz) || 1;
       const ky = tool === 'push' ? 6.5 : 4.5;
-      t.hp = Math.max(0, t.hp - dmg); t.lastHitBy = p.slot; t.lastHitAt = now; t.lastDamageAt = now;
-      this.push(['hit', t.slot, +(dx / l * kb).toFixed(2), ky, +(dz / l * kb).toFixed(2), p.slot]);
+      this.hurt(t, p, C.DAMAGE[tool], dx / l * kb, ky, dz / l * kb);
+    }
+    // Player p hurts player t (armor blocks a part) and pushes them away.
+    hurt(t, p, damage, kx, ky, kz) {
+      const dmg = Math.max(0.5, Math.round(damage * (1 - C.ARMOR[t.armor].protect) * 2) / 2);
+      t.hp = Math.max(0, t.hp - dmg); t.lastHitBy = p.slot; t.lastHitAt = t.lastDamageAt = Date.now();
+      this.push(['hit', t.slot, +kx.toFixed(2), +ky.toFixed(2), +kz.toFixed(2), p.slot]);
       this.push(['hp', t.slot, t.hp]);
       this.stopDrink(t);
       if (t.hp <= 0) this.ko(t, p.slot, 'hit');
+    }
+
+    // Gust orb: throw it in the direction (dx, dy, dz).
+    throwGust(p, dx, dy, dz) {
+      const now = Date.now(), G = C.GUST, l = Math.hypot(dx, dy, dz);
+      if (!(p.inv.gust > 0) || !p.pos || now < p.nextThrow || !(l > 0.01) || !Number.isFinite(l)) return;
+      p.nextThrow = now + G.COOLDOWN_S * 1000 - 60;
+      p.inv.gust--; this.pushInv(p);
+      const o = { nr: ++this.gustNr, by: p, at: now, born: now, p: [p.pos[0], p.pos[1] + 1.5, p.pos[2]], v: [dx, dy, dz].map(v => v / l * G.SPEED) };
+      this.gusts.push(o);
+      this.push(['throw', o.nr, p.slot, ...o.p.map(v => +v.toFixed(2)), ...o.v.map(v => +v.toFixed(2))]);
+    }
+    // Move the orbs that are in the air, in small steps so they never skip a wall or a player.
+    moveGusts(now) {
+      this.gusts = this.gusts.filter(o => {
+        for (; o.at + 20 <= now; o.at += 20) {
+          const next = BB.gustStep(o.p, o.v, 0.02);
+          const hit = this.players.find(t => t !== o.by && t.alive && t.pos && Math.hypot(t.pos[0] - next[0], t.pos[2] - next[2]) < 0.65 && next[1] > t.pos[1] - 0.2 && next[1] < t.pos[1] + 2);
+          const wall = this.world.solid(...next.map(Math.floor));
+          if (!wall) o.p = next;
+          if (hit || wall) { this.burst(o, hit); return false; }
+          if (o.at - o.born > C.GUST.LIFE_S * 1000 || o.p[1] < C.VOID_Y) { this.burst(o); return false; }
+        }
+        return true;
+      });
+    }
+    burst(o, direct) {
+      const G = C.GUST, [x, y, z] = o.p;
+      this.push(['burst', o.nr, +x.toFixed(2), +y.toFixed(2), +z.toFixed(2)]);
+      const fl = Math.hypot(o.v[0], o.v[2]) || 1;
+      for (const t of this.players) {
+        if (t === o.by || !t.alive || !t.pos) continue;
+        const dx = t.pos[0] - x, dy = t.pos[1] + 1 - y, dz = t.pos[2] - z, far = Math.hypot(dx, dy, dz);
+        if (t !== direct && (far > G.RADIUS || !this.open(o.p, [t.pos[0], t.pos[1] + 1, t.pos[2]]))) continue;
+        // Away from the burst; whoever is hit directly flies on the way the orb was going.
+        let kx = dx, kz = dz; if (t === direct) { kx = o.v[0] / fl; kz = o.v[2] / fl; }
+        const l = Math.hypot(kx, kz) || 1, k = G.PUSH * (t === direct ? 1 : 1 - 0.5 * far / G.RADIUS);
+        this.hurt(t, o.by, G.DAMAGE, kx / l * k, G.LIFT, kz / l * k);
+      }
+    }
+    // Is there no wall between two points?
+    open(a, b) {
+      const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 0.2);
+      for (let i = 1; i < n; i++) if (this.world.solid(...a.map((v, k) => Math.floor(v + (b[k] - v) * i / n)))) return false;
+      return true;
     }
 
     // Ember tea: takes a moment to drink (tick() finishes it).
@@ -325,7 +380,7 @@
       for (const [res, n] of Object.entries(item.cost)) if ((p.inv[res] || 0) < n) return;
       const g = item.give, b = this.beacons[p.slot];
       if (g.tool && p.inv[g.tool]) return;                 // already owned
-      if (g.tea && p.inv.tea >= C.TEA.MAX) return;         // cannot carry more
+      if ((g.tea && p.inv.tea >= C.TEA.MAX) || (g.gust && p.inv.gust >= C.GUST.MAX)) return;   // cannot carry more
       if (g.armor && p.armor >= g.armor) return;           // already as good
       if ((g.shield || g.up || g.repair) && b.broken) return;   // nothing to protect
       if (g.up && b.up[g.up]) return;                      // already owned
@@ -334,6 +389,7 @@
       if (g.block) p.inv.blocks[g.block] += g.n;
       if (g.tool) p.inv[g.tool] = true;
       if (g.tea) p.inv.tea += g.tea;
+      if (g.gust) p.inv.gust += g.gust;
       if (g.armor) p.armor = g.armor;
       if (g.shield) { b.shield = C.BEACON_SHIELD_HP; b.shieldUntil = Date.now() + C.BEACON_SHIELD_S * 1000; this.push(['bcn', p.slot, b.hp, b.shield, 0, -1]); }
       if (g.up) { b.up[g.up] = true; this.push(['up', p.slot, g.up]); }
@@ -413,6 +469,12 @@
       if (this.info.practice) return;   // practice goes on as long as you like
       const s = (now - this.startedAt) / 1000;
       if (now - (this.clockAt || 0) > 5000) { this.clockAt = now; this.room.presence({ el: Math.round(s) }); }   // everyone's timer follows the host
+      // Ores grow back faster later in the match. Those already growing speed up too.
+      const sp = BB.oreSpeed(s);
+      if (sp !== this.oreSp) {
+        for (const r of this.respawns.values()) if (BB.BLOCKS[r.id].respawn !== 'wood') r.at = now + (r.at - now) * this.oreSp / sp;
+        this.oreSp = sp;
+      }
       // 1. All Beacons fade equally fast. A shield does not stop it.
       const lost = this.fadeSteps(s) - this.faded;
       if (lost > 0) {
@@ -473,6 +535,7 @@
           p.hp = Math.min(C.MAX_HP, p.hp + 1); p.lastRegen = now; this.push(['hp', p.slot, p.hp]);
         }
       }
+      this.moveGusts(now);
       // Alarm light: tell the owner when somebody comes near their Beacon.
       this.beacons.forEach((b, slot) => {
         if (!this.has(slot, 'alarm')) return;

@@ -28,6 +28,13 @@
     return { stage: 'end', left: 0, edge: Math.max(-1, E.LAST_RADIUS - 1 - Math.floor((s - last - E.LAST_STAND_S) / E.LAST_EVERY_S)) };
   };
 
+  // How many times faster ores grow back, s seconds into the match.
+  BB.oreSpeed = function (s) {
+    let speed = 1;
+    for (const step of BB.CONFIG.ORE_SPEEDUP) if (s >= step.at) speed = step.speed;
+    return speed;
+  };
+
   // Has this block (x, z) crumbled away?
   BB.beyondEdge = (x, z, edge) => Math.hypot(x, z) > edge;
 

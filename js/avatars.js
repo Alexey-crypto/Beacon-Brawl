@@ -182,6 +182,45 @@
   // ground that fall into the void when the map crumbles.
   // ---------------------------------------------------------------------------
   const PIECES = 140;
+  // One small step of a flying Gust orb: gravity pulls it down. The host and every screen use
+  // the same rule, so everybody sees it fly the same way. Changes v, returns the new place.
+  BB.gustStep = function (p, v, dt) { v[1] -= BB.CONFIG.GUST.GRAVITY * dt; return p.map((c, i) => c + v[i] * dt); };
+
+  // The Gust orbs you see: a pale blue ball with a spinning ring, and a growing ring of wind when it bursts.
+  BB.GustView = class {
+    constructor(scene, world) {
+      this.scene = scene; this.world = world; this.fly = new Map(); this.rings = [];
+      this.ball = new THREE.IcosahedronGeometry(0.17, 1); this.ring = new THREE.TorusGeometry(0.28, 0.035, 6, 20); this.wind = new THREE.TorusGeometry(1, 0.07, 6, 32);
+      this.mat = new THREE.MeshBasicMaterial({ color: 0xd8f4ff }); this.matRing = new THREE.MeshBasicMaterial({ color: 0x7fd0ff });
+    }
+    start(nr, p, v) {
+      const g = new THREE.Group(); g.add(new THREE.Mesh(this.ball, this.mat), new THREE.Mesh(this.ring, this.matRing));
+      g.position.set(...p); this.scene.add(g); this.fly.set(nr, { g, p, v, t: 0, rest: 0 });
+    }
+    end(nr, x, y, z) {
+      const o = this.fly.get(nr); if (o) { this.scene.remove(o.g); this.fly.delete(nr); }
+      for (let i = 0; i < 3; i++) {
+        const m = new THREE.Mesh(this.wind, new THREE.MeshBasicMaterial({ color: 0xbfe8ff, transparent: true, depthWrite: false }));
+        m.position.set(x, y, z); m.rotation.set(Math.PI / 2 + (i - 1) * 0.5, (i - 1) * 0.5, 0); m.scale.setScalar(0.01); this.scene.add(m); this.rings.push({ m, t: -i * 0.05 });
+      }
+    }
+    update(dt) {
+      for (const [nr, o] of this.fly) {
+        o.t += dt;
+        for (o.rest += dt; o.rest >= 0.02; o.rest -= 0.02) { const n = BB.gustStep(o.p, o.v, 0.02); if (!this.world.solid(...n.map(Math.floor))) o.p = n; }   // waits at a wall for the host
+        o.g.position.set(...o.p); o.g.children[1].rotation.set(o.t * 9, o.t * 7, 0);
+        if (o.t > BB.CONFIG.GUST.LIFE_S + 1) { this.scene.remove(o.g); this.fly.delete(nr); }
+      }
+      this.rings = this.rings.filter(r => {
+        r.t += dt; const k = Math.max(0, r.t / 0.35);
+        r.m.scale.setScalar(0.01 + BB.CONFIG.GUST.RADIUS * Math.sqrt(Math.min(1, k))); r.m.material.opacity = Math.max(0, 0.85 * (1 - k));
+        if (k < 1) return true;
+        this.scene.remove(r.m); r.m.material.dispose(); return false;
+      });
+    }
+    dispose() { for (const g of [this.ball, this.ring, this.wind, this.mat, this.matRing]) g.dispose(); }
+  };
+
   // Small pieces that fly off a block when it breaks. One mesh draws all of them.
   const BITS = 160;
   BB.Bits = class {

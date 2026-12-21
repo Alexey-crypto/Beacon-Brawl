@@ -42,6 +42,8 @@ BB.CONFIG = {
   WOOD_RESPAWN_S: 60,          // open decision (5 s or 60 s) — 60 s picked for now
   ORE_RESPAWN_S: 60,           // Copper, Silver, Gold, Crystal
   LUMITE_RESPAWN_S: 180,       // Lumite (middle island only)
+  // Ores and Lumite grow back faster later in the match: from second "at" on, "speed" times as fast.
+  ORE_SPEEDUP: [{ at: 180, speed: 1.5 }, { at: 360, speed: 2 }, { at: 480, speed: 3 }],
 
   // Per player island. Every player island gets exactly these amounts (fairness rule).
   ISLAND_RESOURCES: {
@@ -106,6 +108,9 @@ BB.CONFIG = {
 
   // Ember tea: the healing item. A hit stops you from drinking, but you keep the tea.
   TEA: { HEAL: 8, DRINK_S: 1.5, MAX: 3, WALK: 0.5 },   // health, seconds, most you can carry, walk speed while drinking
+  // Gust orb: you throw it, and where it lands a gust of wind pushes everyone near it away.
+  // Walls protect you from it, and it does not harm blocks or Beacons.
+  GUST: { DAMAGE: 2, RADIUS: 3, PUSH: 12, LIFT: 6, SPEED: 24, GRAVITY: 14, LIFE_S: 3, COOLDOWN_S: 0.8, MAX: 4 },
   KO_REWARD: { cu: 2 },        // what you get for knocking somebody out
 
   // ---- Armor (index = tier). protect = share of damage blocked ------------
@@ -133,7 +138,8 @@ BB.CONFIG = {
     { id: 'sword',   group: 'Tools',  name: 'Sword',          desc: 'Hits players much harder',  cost: { cu: 6 },   give: { tool: 'sword' } },
     { id: 'pickaxe', group: 'Tools',  name: 'Pickaxe',        desc: 'Mines faster, hurts Beacons', cost: { wood: 10 }, give: { tool: 'pickaxe' } },
     { id: 'push',    group: 'Tools',  name: 'Push tool',      desc: 'Shoves players off the edge', cost: { ag: 4 }, give: { tool: 'push' } },
-    { id: 'tea',     group: 'Healing', name: 'Ember tea',     desc: '+8 health in 1.5 seconds. Carry up to 3', cost: { cu: 2 }, give: { tea: 1 } },
+    { id: 'gust',    group: 'Items', name: 'Gust orb',     desc: 'Throw it: pushes everyone near it away. Carry up to 4', cost: { ag: 2 }, give: { gust: 1 } },
+    { id: 'tea',     group: 'Items',  name: 'Ember tea',     desc: '+8 health in 1.5 seconds. Carry up to 3', cost: { cu: 2 }, give: { tea: 1 } },
     { id: 'armor1',  group: 'Armor',  name: 'Copper armor',   desc: 'Blocks 15% of damage',      cost: { cu: 10 },  give: { armor: 1 } },
     { id: 'armor2',  group: 'Armor',  name: 'Silver armor',   desc: 'Blocks 30% of damage',      cost: { ag: 8 },   give: { armor: 2 } },
     { id: 'armor3',  group: 'Armor',  name: 'Gold armor',     desc: 'Blocks 45% of damage',      cost: { au: 6 },   give: { armor: 3 } },

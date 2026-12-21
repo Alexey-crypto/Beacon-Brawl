@@ -516,6 +516,50 @@ const suites = {
     check(!errors.length, 'no errors ' + [...new Set(errors)].slice(0, 5).join(' | '));
   },
 
+  // Gust orbs, and ores that grow back faster later, in a real duel.
+  async gust(b) {
+    const { pages, errors, all, stand, jump, same } = await endWindows(b, 2, 'duels'), h = await hostOf(pages), o = pages.find(p => p !== h);
+    const sH = await h.evaluate(() => BB.game.match.mySlot), sO = 1 - sH;
+    const set = (slot, hp, inv = {}) => h.evaluate(([slot, hp, inv]) => { const H = BB.game.host, p = H.players[slot]; p.hp = hp; p.lastDamageAt = Date.now(); Object.assign(p.inv, inv); H.pushInv(p); H.push(['hp', slot, hp]); H.flush(); }, [slot, hp, inv]);
+    const get = slot => h.evaluate(s => { const p = BB.game.host.players[s]; return { hp: p.hp, gust: p.inv.gust, ag: p.inv.ag, cu: p.inv.cu, alive: p.alive, drink: !!p.drink, pos: p.pos.slice(0, 3) }; }, slot);
+    await set(sO, 20, { ag: 9 }); await toShop(o); await sleep(250); await o.keyboard.press('e'); const item = o.locator('.item[data-id=gust]');
+    for (let i = 1; i <= 4; i++) { await item.click(); await until(() => o.evaluate(i => BB.game.match.myInv().gust === i, i), 3000); }
+    await item.scrollIntoViewIfNeeded(); await shot(o, 'shop-gust'); const full = await get(sO);
+    check(full.gust === 4 && full.ag === 1 && await item.isDisabled() && /full/.test(await item.textContent()) && await o.textContent('#gustN') === '4', '4 Gust orbs for 8 Silver, and you cannot carry more'); await o.keyboard.press('e');
+    // A flat, empty floor high above the map, only for this check. (Both screens get it from the host.)
+    await h.evaluate(() => { const H = BB.game.host; for (let x = -3; x <= 3; x++) for (let z = -12; z <= 12; z++) { H.world.set(x, 24, z, BB.B.STONE); H.push(['b', x, 24, z, BB.B.STONE]); } H.flush(); }); await sleep(600);
+    const at = (p, x, z, tx, tz) => p.evaluate(([x, z, tx, tz]) => { const P = BB.game.match.player; P.firstPerson = true; P.teleport(x + .5, 25, z + .5, 0); P.kb.set(0, 0, 0); P.camYaw = Math.atan2(-(tx - x), -(tz - z)); P.camPitch = 0; }, [x, z, tx, tz]);
+    const watch = p => p.evaluate(() => { const m = BB.game.match; window.path = 0; window.rings = 0; window.far = 0; const x = m.player.box.x, z = m.player.box.z, u = m.gusts.update; m.gusts.update = function (dt) { u.call(this, dt); path = Math.max(path, this.fly.size); rings = Math.max(rings, this.rings.length); far = Math.max(far, Math.hypot(m.player.box.x - x, m.player.box.z - z)); }; });
+    // A direct hit from 9 blocks away.
+    await at(o, 0, 9, 0, 0); await at(h, 0, 0, 0, 9); await sleep(500); await set(sH, 20); await watch(h); await watch(o);
+    await o.keyboard.press('x'); await sleep(230); await shot(h, 'gust-fly'); await until(() => o.evaluate(() => rings > 0), 3000); await shot(o, 'gust-burst'); await sleep(1100);
+    const one = await get(sH), seen = await all(() => [path, rings, far]), mineFar = seen[pages.indexOf(h)][2];
+    check(one.hp === 18 && (await get(sO)).gust === 3 && mineFar > 2 && one.pos[2] < 0, 'a direct hit from 9 blocks: 2 damage and pushed ' + mineFar.toFixed(1) + ' blocks away');
+    check(seen.every(s => s[0] === 1 && s[1] === 3), 'both players see it fly and burst'); check(seen[pages.indexOf(o)][2] < .5, 'the thrower is not pushed');
+    // A wall protects.
+    const wall = on => h.evaluate(on => { const H = BB.game.host; for (let x = -3; x <= 3; x++) for (let y = 25; y < 29; y++) { const id = on ? BB.B.STONE : 0; H.world.set(x, y, 4, id); H.push(['b', x, y, 4, id]); } H.flush(); }, on);
+    await wall(true); await at(o, 0, 9, 0, 0); await at(h, 0, 2, 0, 9); await sleep(500); await set(sH, 20); await o.keyboard.press('x'); await sleep(1300); const safe = await get(sH);
+    check(safe.hp === 20 && Math.abs(safe.pos[2] - 2.5) < .2 && await h.evaluate(() => BB.game.host.world.get(0, 26, 4) === BB.B.STONE) && (await get(sO)).gust === 2, 'a wall protects you, and is not broken'); await wall(false);
+    // Too fast, or without orbs.
+    await at(h, 3, -11, 0, 0); await sleep(300); await o.evaluate(() => { for (let i = 0; i < 6; i++) BB.game.match.request('throw', 0, 1, 0); BB.game.match.request('throw', NaN, 'x', 1e999); }); await sleep(700); check((await get(sO)).gust === 1, 'throwing 6 at once throws one');
+    // It stops somebody who drinks, and pushing somebody off counts as your knockout.
+    // (This time in third person, over the empty void.)
+    await h.evaluate(() => { const H = BB.game.host; for (let x = 24; x <= 32; x++) for (let z = -1; z <= 1; z++) { H.world.set(x, 24, z, BB.B.STONE); H.push(['b', x, 24, z, BB.B.STONE]); } H.flush(); }); await sleep(500); await at(o, 25, 0, 32, 0); await at(h, 32, 0, 25, 0); await sleep(500);
+    const aimed = await o.evaluate(async () => { const m = BB.game.match, P = m.player, q = m.players[1 - m.mySlot].av.position; P.firstPerson = false; const V = new THREE.Vector3(); for (let k = 0; k < 40; k++) { await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); m.ray.setFromCamera(new THREE.Vector2(0, 0), BB.game.camera); V.set(q.x, q.y + 1, q.z); if (m.ray.ray.distanceToPoint(V) < .2) return true; V.sub(BB.game.camera.position); P.camYaw = Math.atan2(-V.x, -V.z); P.camPitch = -Math.atan2(V.y, Math.hypot(V.x, V.z)); } return false; });
+     await set(sH, 10, { tea: 1 }); await set(sO, 20, { cu: 0 }); await h.keyboard.press('t'); await sleep(350); const sip = (await get(sH)).drink; await o.keyboard.press('x'); await sleep(700); const after = await get(sH);
+    check(aimed && sip && !after.drink && after.hp <= 8, 'it stops somebody who is drinking tea'); check(await until(async () => !(await get(sH)).alive, 9000) && (await get(sO)).cu === 2, 'pushed off the edge: a knockout, and you get the reward');
+    await sleep(300); await o.keyboard.press('x'); await sleep(250); check(/No Gust orbs/.test(await o.textContent('#toast')), 'without orbs the game tells you');
+    // Ores.
+    const left = s => h.evaluate(async s => { const H = BB.game.host; H.startedAt = Date.now() - s * 1000; H.clockAt = 0; await new Promise(r => setTimeout(r, 350)); const out = {}; for (const id of [BB.B.CU, BB.B.LUM, BB.B.LOG]) { const name = BB.BLOCKS[id].name; H.scheduleRespawn(500, 500, id, id); const k = BB.util.key(500, 500, id); out[name] = Math.round((H.respawns.get(k).at - Date.now()) / 1000); H.respawns.delete(k); } return Object.values(out).join(); }, s);
+    const steps = [await left(100), await left(181), await left(361)];
+    check(steps.join(' ') === '60,180,60 40,120,60 30,90,60', 'copper, Lumite and wood come back after (seconds): ' + steps.join(' | '));
+    const speeds = await h.evaluate(async () => { const H = BB.game.host; H.respawns.set('t', { x: 0, y: 60, z: 0, id: BB.B.CU, at: Date.now() + 30000 }); H.startedAt = Date.now() - 481000; await new Promise(r => setTimeout(r, 350)); const l = Math.round((H.respawns.get('t').at - Date.now()) / 1000); H.respawns.delete('t'); return l; });
+    check(speeds === 20, 'an ore that is already growing speeds up too (30 s left becomes 20 s)');
+    check(await until(async () => (await all(() => /Ores now grow back 3x as fast/.test(document.getElementById('feed').textContent))).every(Boolean), 8000), 'both players are told'); await shot(o, 'ore-speed');
+    check(await o.evaluate(() => { const m = BB.game.match, H = new BB.Host(m.room, m.info, m), s = H.oreSp; H.stop(); return s; }) === 3, 'a new host goes on with the same speed');
+    check(!errors.length, 'no errors ' + [...new Set(errors)].slice(0, 5).join(' | '));
+  },
+
   // Pages where nobody else can join: the pads say so, and you never wait in a queue.
   async offline(b) {
     const errors = [], open = async (url, before, size) => {

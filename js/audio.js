@@ -184,6 +184,8 @@ BB.audio = {
       case 'sip': return [0, 0.45, 0.9].forEach(d => { N(0.16, 0.05, 900, 1700, 'bandpass', 3, d); T(260, 0.09, 'sine', 0.04, 180, d + 0.16); });   // drinking tea
       case 'warm': return [392, 494, 587, 784].forEach((f, i) => T(f, 0.4, 'sine', 0.035, f * 1.01, i * 0.07));                              // the tea works
       case 'reward': return [784, 1175].forEach((f, i) => T(f, 0.18, 'triangle', 0.05, undefined, 0.15 + i * 0.09));                       // a knockout pays
+      case 'throw': return N(0.22, 0.09, 700, 2200, 'bandpass', 1.2);
+      case 'gust': N(0.5, 0.22, 1800, 260, 'lowpass', 0.8); N(0.4, 0.08, 500, 2600, 'bandpass', 1.5); return T(330, 0.35, 'sine', 0.05, 110);   // a Gust orb bursts
       case 'heartbeat': T(62, 0.12, 'sine', 0.12, 45); return T(58, 0.12, 'sine', 0.09, 42, 0.22);
       case 'ko': return T(300, 0.5, 'sawtooth', 0.07, 60);                                         // you were knocked out
       case 'koOther': return T(420, 0.35, 'triangle', 0.04, 130);

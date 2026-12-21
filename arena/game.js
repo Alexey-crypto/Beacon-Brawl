@@ -53,6 +53,8 @@ BB.CONFIG = {
   WOOD_RESPAWN_S: 60,          // open decision (5 s or 60 s) — 60 s picked for now
   ORE_RESPAWN_S: 60,           // Copper, Silver, Gold, Crystal
   LUMITE_RESPAWN_S: 180,       // Lumite (middle island only)
+  // Ores and Lumite grow back faster later in the match: from second "at" on, "speed" times as fast.
+  ORE_SPEEDUP: [{ at: 180, speed: 1.5 }, { at: 360, speed: 2 }, { at: 480, speed: 3 }],
 
   // Per player island. Every player island gets exactly these amounts (fairness rule).
   ISLAND_RESOURCES: {
@@ -117,6 +119,9 @@ BB.CONFIG = {
 
   // Ember tea: the healing item. A hit stops you from drinking, but you keep the tea.
   TEA: { HEAL: 8, DRINK_S: 1.5, MAX: 3, WALK: 0.5 },   // health, seconds, most you can carry, walk speed while drinking
+  // Gust orb: you throw it, and where it lands a gust of wind pushes everyone near it away.
+  // Walls protect you from it, and it does not harm blocks or Beacons.
+  GUST: { DAMAGE: 2, RADIUS: 3, PUSH: 12, LIFT: 6, SPEED: 24, GRAVITY: 14, LIFE_S: 3, COOLDOWN_S: 0.8, MAX: 4 },
   KO_REWARD: { cu: 2 },        // what you get for knocking somebody out
 
   // ---- Armor (index = tier). protect = share of damage blocked ------------
@@ -144,7 +149,8 @@ BB.CONFIG = {
     { id: 'sword',   group: 'Tools',  name: 'Sword',          desc: 'Hits players much harder',  cost: { cu: 6 },   give: { tool: 'sword' } },
     { id: 'pickaxe', group: 'Tools',  name: 'Pickaxe',        desc: 'Mines faster, hurts Beacons', cost: { wood: 10 }, give: { tool: 'pickaxe' } },
     { id: 'push',    group: 'Tools',  name: 'Push tool',      desc: 'Shoves players off the edge', cost: { ag: 4 }, give: { tool: 'push' } },
-    { id: 'tea',     group: 'Healing', name: 'Ember tea',     desc: '+8 health in 1.5 seconds. Carry up to 3', cost: { cu: 2 }, give: { tea: 1 } },
+    { id: 'gust',    group: 'Items', name: 'Gust orb',     desc: 'Throw it: pushes everyone near it away. Carry up to 4', cost: { ag: 2 }, give: { gust: 1 } },
+    { id: 'tea',     group: 'Items',  name: 'Ember tea',     desc: '+8 health in 1.5 seconds. Carry up to 3', cost: { cu: 2 }, give: { tea: 1 } },
     { id: 'armor1',  group: 'Armor',  name: 'Copper armor',   desc: 'Blocks 15% of damage',      cost: { cu: 10 },  give: { armor: 1 } },
     { id: 'armor2',  group: 'Armor',  name: 'Silver armor',   desc: 'Blocks 30% of damage',      cost: { ag: 8 },   give: { armor: 2 } },
     { id: 'armor3',  group: 'Armor',  name: 'Gold armor',     desc: 'Blocks 45% of damage',      cost: { au: 6 },   give: { armor: 3 } },
@@ -2243,6 +2249,45 @@ BB.Sky = class {
   // ground that fall into the void when the map crumbles.
   // ---------------------------------------------------------------------------
   const PIECES = 140;
+  // One small step of a flying Gust orb: gravity pulls it down. The host and every screen use
+  // the same rule, so everybody sees it fly the same way. Changes v, returns the new place.
+  BB.gustStep = function (p, v, dt) { v[1] -= BB.CONFIG.GUST.GRAVITY * dt; return p.map((c, i) => c + v[i] * dt); };
+
+  // The Gust orbs you see: a pale blue ball with a spinning ring, and a growing ring of wind when it bursts.
+  BB.GustView = class {
+    constructor(scene, world) {
+      this.scene = scene; this.world = world; this.fly = new Map(); this.rings = [];
+      this.ball = new THREE.IcosahedronGeometry(0.17, 1); this.ring = new THREE.TorusGeometry(0.28, 0.035, 6, 20); this.wind = new THREE.TorusGeometry(1, 0.07, 6, 32);
+      this.mat = new THREE.MeshBasicMaterial({ color: 0xd8f4ff }); this.matRing = new THREE.MeshBasicMaterial({ color: 0x7fd0ff });
+    }
+    start(nr, p, v) {
+      const g = new THREE.Group(); g.add(new THREE.Mesh(this.ball, this.mat), new THREE.Mesh(this.ring, this.matRing));
+      g.position.set(...p); this.scene.add(g); this.fly.set(nr, { g, p, v, t: 0, rest: 0 });
+    }
+    end(nr, x, y, z) {
+      const o = this.fly.get(nr); if (o) { this.scene.remove(o.g); this.fly.delete(nr); }
+      for (let i = 0; i < 3; i++) {
+        const m = new THREE.Mesh(this.wind, new THREE.MeshBasicMaterial({ color: 0xbfe8ff, transparent: true, depthWrite: false }));
+        m.position.set(x, y, z); m.rotation.set(Math.PI / 2 + (i - 1) * 0.5, (i - 1) * 0.5, 0); m.scale.setScalar(0.01); this.scene.add(m); this.rings.push({ m, t: -i * 0.05 });
+      }
+    }
+    update(dt) {
+      for (const [nr, o] of this.fly) {
+        o.t += dt;
+        for (o.rest += dt; o.rest >= 0.02; o.rest -= 0.02) { const n = BB.gustStep(o.p, o.v, 0.02); if (!this.world.solid(...n.map(Math.floor))) o.p = n; }   // waits at a wall for the host
+        o.g.position.set(...o.p); o.g.children[1].rotation.set(o.t * 9, o.t * 7, 0);
+        if (o.t > BB.CONFIG.GUST.LIFE_S + 1) { this.scene.remove(o.g); this.fly.delete(nr); }
+      }
+      this.rings = this.rings.filter(r => {
+        r.t += dt; const k = Math.max(0, r.t / 0.35);
+        r.m.scale.setScalar(0.01 + BB.CONFIG.GUST.RADIUS * Math.sqrt(Math.min(1, k))); r.m.material.opacity = Math.max(0, 0.85 * (1 - k));
+        if (k < 1) return true;
+        this.scene.remove(r.m); r.m.material.dispose(); return false;
+      });
+    }
+    dispose() { for (const g of [this.ball, this.ring, this.wind, this.mat, this.matRing]) g.dispose(); }
+  };
+
   // Small pieces that fly off a block when it breaks. One mesh draws all of them.
   const BITS = 160;
   BB.Bits = class {
@@ -2340,6 +2385,13 @@ BB.Sky = class {
     if (s < last) return { stage: 'crumble', left: last - s, edge: first - Math.floor((s - crumble) / E.CRUMBLE_EVERY_S) };
     if (s < last + E.LAST_STAND_S) return { stage: 'last', left: last + E.LAST_STAND_S - s, edge: E.LAST_RADIUS };
     return { stage: 'end', left: 0, edge: Math.max(-1, E.LAST_RADIUS - 1 - Math.floor((s - last - E.LAST_STAND_S) / E.LAST_EVERY_S)) };
+  };
+
+  // How many times faster ores grow back, s seconds into the match.
+  BB.oreSpeed = function (s) {
+    let speed = 1;
+    for (const step of BB.CONFIG.ORE_SPEEDUP) if (s >= step.at) speed = step.speed;
+    return speed;
   };
 
   // Has this block (x, z) crumbled away?
@@ -3082,6 +3134,8 @@ BB.audio = {
       case 'sip': return [0, 0.45, 0.9].forEach(d => { N(0.16, 0.05, 900, 1700, 'bandpass', 3, d); T(260, 0.09, 'sine', 0.04, 180, d + 0.16); });   // drinking tea
       case 'warm': return [392, 494, 587, 784].forEach((f, i) => T(f, 0.4, 'sine', 0.035, f * 1.01, i * 0.07));                              // the tea works
       case 'reward': return [784, 1175].forEach((f, i) => T(f, 0.18, 'triangle', 0.05, undefined, 0.15 + i * 0.09));                       // a knockout pays
+      case 'throw': return N(0.22, 0.09, 700, 2200, 'bandpass', 1.2);
+      case 'gust': N(0.5, 0.22, 1800, 260, 'lowpass', 0.8); N(0.4, 0.08, 500, 2600, 'bandpass', 1.5); return T(330, 0.35, 'sine', 0.05, 110);   // a Gust orb bursts
       case 'heartbeat': T(62, 0.12, 'sine', 0.12, 45); return T(58, 0.12, 'sine', 0.09, 42, 0.22);
       case 'ko': return T(300, 0.5, 'sawtooth', 0.07, 60);                                         // you were knocked out
       case 'koOther': return T(420, 0.35, 'triangle', 0.04, 130);
@@ -3508,6 +3562,8 @@ BB.music = {
 //  ['hp', slot, hp]                    a player's health changed
 //  ['hit', slot, kx, ky, kz, bySlot]   a player was hit (with knockback)
 //  ['ko', slot, bySlot, out, cause, paid]   a player was knocked out (out=1: eliminated, paid=1: bySlot got the reward)
+//  ['throw', nr, slot, x, y, z, vx, vy, vz]   a Gust orb flies (every screen draws the same path)
+//  ['burst', nr, x, y, z]              Gust orb number nr bursts here
 //  ['drink', slot, state]              Ember tea: 1 = starts drinking, 2 = finished, 0 = stopped (the tea is kept)
 //  ['spawn', slot]                     a player (re)spawned at home
 //  ['bcn', slot, hp, shield, broken, bySlot]   a Beacon changed
@@ -3519,7 +3575,7 @@ BB.music = {
 // =============================================================================
 (function () {
   const C = BB.CONFIG, B = BB.B;
-  const emptyInv = () => ({ wood: 0, cu: 0, ag: 0, au: 0, cr: 0, lum: 0, tea: 0, blocks: { cube: 0, round: 0, capsule: 0, ramp: 0, half: 0, copper: 0, silver: 0, crystal: 0 }, sword: false, pickaxe: false, push: false });
+  const emptyInv = () => ({ wood: 0, cu: 0, ag: 0, au: 0, cr: 0, lum: 0, tea: 0, gust: 0, blocks: { cube: 0, round: 0, capsule: 0, ramp: 0, half: 0, copper: 0, silver: 0, crystal: 0 }, sword: false, pickaxe: false, push: false });
   BB.emptyInv = emptyInv;
 
   BB.Host = class {
@@ -3541,13 +3597,15 @@ BB.music = {
       this.players = info.players.map(p => ({
         peer: p.peer, name: p.name, slot: p.slot,
         hp: C.MAX_HP, armor: 0, inv: emptyInv(), alive: false, out: false, respawnAt: 0,
-        lastHitBy: -1, lastHitAt: 0, lastDamageAt: 0, lastRegen: 0, nextHit: 0, nextMine: 0, dig: null, drink: 0,
+        lastHitBy: -1, lastHitAt: 0, lastDamageAt: 0, lastRegen: 0, nextHit: 0, nextMine: 0, dig: null, drink: 0, nextThrow: 0,
         pos: null, held: 'hand', present: false, ready: false, goneSince: 0, lastReq: 0,
       }));
       this.beacons = this.map.islands.map(() => ({ hp: C.BEACON_HP, shield: 0, shieldUntil: 0, broken: false, up: {}, near: new Set(), alarmAt: 0 }));
       this.seq = 1; this.logStart = 1; this.log = []; this.out = []; this.lastFlush = 0;
       this.respawns = new Map();   // cell key -> { x, y, z, id, at }
       this.bridges = [];           // { cells: [[x,y,z]...], at }
+      this.gusts = []; this.gustNr = 0;   // Gust orbs in the air
+      this.oreSp = 1;              // how many times faster ores grow back right now
       this.replayed = {};
       this.started = false; this.over = false;
       this.startedAt = 0; this.faded = 0; this.edge = Infinity; this.decideAt = 0; this.finalists = [];   // endgame
@@ -3571,6 +3629,8 @@ BB.music = {
       // The match clock and the crumbled edge go on where they were.
       this.startedAt = now - mc.elapsed() * 1000; this.edge = mc.edge;
       this.faded = this.fadeSteps(mc.elapsed());
+      this.gustNr = this.gen * 100000;   // numbers the old host never used
+      if (!this.info.practice) this.oreSp = BB.oreSpeed(mc.elapsed());
       for (const p of this.players) {
         const s = mc.players[p.slot];
         Object.assign(p, { hp: s.hp, armor: s.armor, inv: JSON.parse(JSON.stringify(s.inv)), alive: s.alive, out: s.out });
@@ -3682,6 +3742,7 @@ BB.music = {
       if (type === 'dig') { p.dig = { x: n(a[0]), y: n(a[1]), z: n(a[2]), at: Date.now() }; return; }   // starts breaking a tough block
       if (type === 'place') return this.place(p, n(a[0]), n(a[1]), n(a[2]), n(a[3]));
       if (type === 'hitp') return this.hitPlayer(p, n(a[0]));
+      if (type === 'throw') return this.throwGust(p, Number(a[0]) || 0, Number(a[1]) || 0, Number(a[2]) || 0);
       if (type === 'buy') return this.buy(p, String(a[0]));
       if (type === 'bridge') return this.bridge(p, Number(a[0]) || 0, Number(a[1]) || 0);
     }
@@ -3733,7 +3794,7 @@ BB.music = {
       const s = kind === 'wood' ? C.WOOD_RESPAWN_S : kind === 'lumite' ? C.LUMITE_RESPAWN_S : C.ORE_RESPAWN_S;
       // The growth light of a Beacon makes its island grow back faster.
       const isl = this.map.islands.find(i => Math.hypot(x - i.cx, z - i.cz) <= i.R + 3);
-      const faster = isl && this.has(isl.slot, 'grow') ? C.UPGRADES.grow.speed : 1;
+      const faster = (isl && this.has(isl.slot, 'grow') ? C.UPGRADES.grow.speed : 1) * (kind === 'wood' ? 1 : this.oreSp);
       this.respawns.set(BB.util.key(x, y, z), { x, y, z, id, at: Date.now() + s * 1000 / faster });
     }
 
@@ -3775,17 +3836,65 @@ BB.music = {
       const dx = t.pos[0] - p.pos[0], dy = t.pos[1] - p.pos[1], dz = t.pos[2] - p.pos[2];
       if (Math.hypot(dx, dy, dz) > C.REACH - 0.5) return;
       const tool = this.toolOf(p);
-      let dmg = C.DAMAGE[tool] * (1 - C.ARMOR[t.armor].protect);
-      dmg = Math.max(0.5, Math.round(dmg * 2) / 2);
       let kb = tool === 'push' ? C.KNOCKBACK.push : C.KNOCKBACK.normal;
       if (p.held === 'au' && p.inv.au > 0) kb *= C.KNOCKBACK.goldMultiplier;   // Gold power: stronger push
       const l = Math.hypot(dx, dz) || 1;
       const ky = tool === 'push' ? 6.5 : 4.5;
-      t.hp = Math.max(0, t.hp - dmg); t.lastHitBy = p.slot; t.lastHitAt = now; t.lastDamageAt = now;
-      this.push(['hit', t.slot, +(dx / l * kb).toFixed(2), ky, +(dz / l * kb).toFixed(2), p.slot]);
+      this.hurt(t, p, C.DAMAGE[tool], dx / l * kb, ky, dz / l * kb);
+    }
+    // Player p hurts player t (armor blocks a part) and pushes them away.
+    hurt(t, p, damage, kx, ky, kz) {
+      const dmg = Math.max(0.5, Math.round(damage * (1 - C.ARMOR[t.armor].protect) * 2) / 2);
+      t.hp = Math.max(0, t.hp - dmg); t.lastHitBy = p.slot; t.lastHitAt = t.lastDamageAt = Date.now();
+      this.push(['hit', t.slot, +kx.toFixed(2), +ky.toFixed(2), +kz.toFixed(2), p.slot]);
       this.push(['hp', t.slot, t.hp]);
       this.stopDrink(t);
       if (t.hp <= 0) this.ko(t, p.slot, 'hit');
+    }
+
+    // Gust orb: throw it in the direction (dx, dy, dz).
+    throwGust(p, dx, dy, dz) {
+      const now = Date.now(), G = C.GUST, l = Math.hypot(dx, dy, dz);
+      if (!(p.inv.gust > 0) || !p.pos || now < p.nextThrow || !(l > 0.01) || !Number.isFinite(l)) return;
+      p.nextThrow = now + G.COOLDOWN_S * 1000 - 60;
+      p.inv.gust--; this.pushInv(p);
+      const o = { nr: ++this.gustNr, by: p, at: now, born: now, p: [p.pos[0], p.pos[1] + 1.5, p.pos[2]], v: [dx, dy, dz].map(v => v / l * G.SPEED) };
+      this.gusts.push(o);
+      this.push(['throw', o.nr, p.slot, ...o.p.map(v => +v.toFixed(2)), ...o.v.map(v => +v.toFixed(2))]);
+    }
+    // Move the orbs that are in the air, in small steps so they never skip a wall or a player.
+    moveGusts(now) {
+      this.gusts = this.gusts.filter(o => {
+        for (; o.at + 20 <= now; o.at += 20) {
+          const next = BB.gustStep(o.p, o.v, 0.02);
+          const hit = this.players.find(t => t !== o.by && t.alive && t.pos && Math.hypot(t.pos[0] - next[0], t.pos[2] - next[2]) < 0.65 && next[1] > t.pos[1] - 0.2 && next[1] < t.pos[1] + 2);
+          const wall = this.world.solid(...next.map(Math.floor));
+          if (!wall) o.p = next;
+          if (hit || wall) { this.burst(o, hit); return false; }
+          if (o.at - o.born > C.GUST.LIFE_S * 1000 || o.p[1] < C.VOID_Y) { this.burst(o); return false; }
+        }
+        return true;
+      });
+    }
+    burst(o, direct) {
+      const G = C.GUST, [x, y, z] = o.p;
+      this.push(['burst', o.nr, +x.toFixed(2), +y.toFixed(2), +z.toFixed(2)]);
+      const fl = Math.hypot(o.v[0], o.v[2]) || 1;
+      for (const t of this.players) {
+        if (t === o.by || !t.alive || !t.pos) continue;
+        const dx = t.pos[0] - x, dy = t.pos[1] + 1 - y, dz = t.pos[2] - z, far = Math.hypot(dx, dy, dz);
+        if (t !== direct && (far > G.RADIUS || !this.open(o.p, [t.pos[0], t.pos[1] + 1, t.pos[2]]))) continue;
+        // Away from the burst; whoever is hit directly flies on the way the orb was going.
+        let kx = dx, kz = dz; if (t === direct) { kx = o.v[0] / fl; kz = o.v[2] / fl; }
+        const l = Math.hypot(kx, kz) || 1, k = G.PUSH * (t === direct ? 1 : 1 - 0.5 * far / G.RADIUS);
+        this.hurt(t, o.by, G.DAMAGE, kx / l * k, G.LIFT, kz / l * k);
+      }
+    }
+    // Is there no wall between two points?
+    open(a, b) {
+      const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 0.2);
+      for (let i = 1; i < n; i++) if (this.world.solid(...a.map((v, k) => Math.floor(v + (b[k] - v) * i / n)))) return false;
+      return true;
     }
 
     // Ember tea: takes a moment to drink (tick() finishes it).
@@ -3815,7 +3924,7 @@ BB.music = {
       for (const [res, n] of Object.entries(item.cost)) if ((p.inv[res] || 0) < n) return;
       const g = item.give, b = this.beacons[p.slot];
       if (g.tool && p.inv[g.tool]) return;                 // already owned
-      if (g.tea && p.inv.tea >= C.TEA.MAX) return;         // cannot carry more
+      if ((g.tea && p.inv.tea >= C.TEA.MAX) || (g.gust && p.inv.gust >= C.GUST.MAX)) return;   // cannot carry more
       if (g.armor && p.armor >= g.armor) return;           // already as good
       if ((g.shield || g.up || g.repair) && b.broken) return;   // nothing to protect
       if (g.up && b.up[g.up]) return;                      // already owned
@@ -3824,6 +3933,7 @@ BB.music = {
       if (g.block) p.inv.blocks[g.block] += g.n;
       if (g.tool) p.inv[g.tool] = true;
       if (g.tea) p.inv.tea += g.tea;
+      if (g.gust) p.inv.gust += g.gust;
       if (g.armor) p.armor = g.armor;
       if (g.shield) { b.shield = C.BEACON_SHIELD_HP; b.shieldUntil = Date.now() + C.BEACON_SHIELD_S * 1000; this.push(['bcn', p.slot, b.hp, b.shield, 0, -1]); }
       if (g.up) { b.up[g.up] = true; this.push(['up', p.slot, g.up]); }
@@ -3903,6 +4013,12 @@ BB.music = {
       if (this.info.practice) return;   // practice goes on as long as you like
       const s = (now - this.startedAt) / 1000;
       if (now - (this.clockAt || 0) > 5000) { this.clockAt = now; this.room.presence({ el: Math.round(s) }); }   // everyone's timer follows the host
+      // Ores grow back faster later in the match. Those already growing speed up too.
+      const sp = BB.oreSpeed(s);
+      if (sp !== this.oreSp) {
+        for (const r of this.respawns.values()) if (BB.BLOCKS[r.id].respawn !== 'wood') r.at = now + (r.at - now) * this.oreSp / sp;
+        this.oreSp = sp;
+      }
       // 1. All Beacons fade equally fast. A shield does not stop it.
       const lost = this.fadeSteps(s) - this.faded;
       if (lost > 0) {
@@ -3963,6 +4079,7 @@ BB.music = {
           p.hp = Math.min(C.MAX_HP, p.hp + 1); p.lastRegen = now; this.push(['hp', p.slot, p.hp]);
         }
       }
+      this.moveGusts(now);
       // Alarm light: tell the owner when somebody comes near their Beacon.
       this.beacons.forEach((b, slot) => {
         if (!this.has(slot, 'alarm')) return;
@@ -4119,6 +4236,7 @@ BB.music = {
       this.startedAt = 0; this.edge = Infinity; this.stage = 'calm';
       this.edgeView = new BB.EdgeView(this.scene);
       this.bits = new BB.Bits(this.scene, this.world);
+      this.gusts = new BB.GustView(this.scene, this.world); this.nextThrow = 0; this.oreSp = 1;
 
       this.unsubs = [
         room.on('ev', m => { if (this.fromHost(m.peer)) this.onBatch(m.data); }),
@@ -4170,7 +4288,7 @@ BB.music = {
       if (!v || typeof v !== 'object') return inv;
       for (const r of BB.RESOURCES) inv[r.id] = n(v[r.id]);
       for (const b in inv.blocks) inv.blocks[b] = n(v.blocks && v.blocks[b]);
-      inv.tea = Math.min(C.TEA.MAX, n(v.tea));
+      inv.tea = Math.min(C.TEA.MAX, n(v.tea)); inv.gust = Math.min(C.GUST.MAX, n(v.gust));
       for (const t of ['sword', 'pickaxe', 'push']) inv[t] = v[t] === true;
       return inv;
     }
@@ -4300,6 +4418,16 @@ BB.music = {
           if (s === me && this.shopOpen) BB.hud.renderShop(this);
           break;
         }
+        case 'throw': {   // a Gust orb
+          if (!ev.slice(1).every(Number.isFinite)) break;
+          this.gusts.start(ev[1], ev.slice(3, 6), ev.slice(6, 9));
+          BB.audio.at('throw', ev[3], ev[4], ev[5], 0, 20);
+          break;
+        }
+        case 'burst':
+          if (!ev.slice(1).every(Number.isFinite)) break;
+          this.gusts.end(ev[1], ev[2], ev[3], ev[4]); BB.audio.at('gust', ev[2], ev[3], ev[4], 0, 34);
+          break;
         case 'drink': {   // Ember tea
           const p = this.players[ev[1]]; if (!p) break;
           p.drinkAt = ev[2] === 1 ? performance.now() : 0;
@@ -4452,6 +4580,27 @@ BB.music = {
     buy(id) { this.request('buy', id); }
     // Is this player drinking tea right now? (The extra second: in case the end was never reported.)
     drinking(slot) { const p = this.players[slot]; return !!p && p.drinkAt > 0 && performance.now() - p.drinkAt < (C.TEA.DRINK_S + 1) * 1000; }
+    throwGust(now) {
+      if (now < this.nextThrow) return;
+      if (!this.myInv().gust) { BB.hud.toast('No Gust orbs. Buy them at your shop'); BB.audio.play('deny'); return; }
+      this.nextThrow = now + C.GUST.COOLDOWN_S * 1000;
+      // Aim at the block or player the cross in the middle points at, from your own head. A little
+      // higher the further away it is, because the orb falls while it flies (up to about 18 blocks).
+      // Pointing at the empty sky? Then it simply goes that way.
+      this.ray.setFromCamera(new THREE.Vector2(0, 0), this.game.camera);
+      const P = this.player, o = this.ray.ray.origin, d = this.ray.ray.direction, back = P.firstPerson ? 0 : P.camDist;
+      const hit = this.world.raycast(o.x, o.y, o.z, d.x, d.y, d.z, back + 40), spot = new THREE.Vector3(), box = new THREE.Box3();
+      let dist = hit ? hit.dist : Infinity;
+      for (const p of this.players) {
+        if (p.slot === this.mySlot || !p.alive || !p.av.visible) continue;
+        const a = p.av.position; box.min.set(a.x - 0.6, a.y - 0.2, a.z - 0.6); box.max.set(a.x + 0.6, a.y + 2, a.z + 0.6);
+        if (this.ray.ray.intersectBox(box, spot)) dist = Math.min(dist, spot.distanceTo(o));
+      }
+      const sky = dist > back + 40; dist = sky ? back + 40 : Math.max(back + 2, dist);
+      const x = o.x + d.x * dist - P.box.x, y = o.y + d.y * dist - P.box.y - 1.5, z = o.z + d.z * dist - P.box.z, l = Math.hypot(x, y, z) || 1;
+      const t = Math.min(l, 18) / C.GUST.SPEED, up = sky ? 0 : C.GUST.GRAVITY * t * t / 2 * l / Math.min(l, 18);
+      this.request('throw', ...[x, y + up, z].map(v => +(v / l).toFixed(3)));
+    }
     drinkTea() {
       const p = this.players[this.mySlot];
       const no = !p.inv.tea ? 'No Ember tea. Buy it at your shop' : p.hp >= C.MAX_HP ? 'You already have full health' : '';
@@ -4492,6 +4641,7 @@ BB.music = {
       // Powers and light bridge.
       const free = alive && inp.enabled && !busy;   // not while the shop is open, or your hands are busy with tea
       if (free && (inp.took('key:t') || inp.took('drink'))) this.drinkTea();
+      if (free && !P.frozen && (inp.took('key:x') || inp.took('throw'))) this.throwGust(now);
       if (free && (inp.took('key:f') || inp.took('power'))) {
         if (held === 'cu' && this.has('cu')) { if (P.tryBurst(now)) { BB.audio.play('power'); BB.hud.toast('Copper speed burst!'); } else { BB.hud.toast('Speed burst is recharging'); BB.audio.play('recharge'); } }
         else { BB.hud.toast(BB.hud.powerHint(held)); BB.audio.play('deny'); }
@@ -4613,7 +4763,7 @@ BB.music = {
       this.updateEndgame(dt, alive);
       this.midCrystal.rotation.y += dt * 0.8; this.midCrystal.position.y = 4.2 + Math.sin(performance.now() / 600) * 0.25;
       // The sun's shadows follow you, or the middle of the map while you watch.
-      this.bits.update(dt);
+      this.bits.update(dt); this.gusts.update(dt);
       this.sky.update(this.game.camera, out || this.over ? new THREE.Vector3(0, 0, 0) : new THREE.Vector3(P.box.x, P.box.y, P.box.z));
       // Sounds: where your ears are, nature around you, your heartbeat when
       // you are nearly knocked out, and music that gets more exciting when
@@ -4638,6 +4788,9 @@ BB.music = {
       if (!this.started || this.over || this.info.practice) { this.edgeView.update(dt, Infinity); return; }
       const g = this.end = BB.endgame(this.elapsed(), this.map);
       this.edgeView.update(dt, g.edge);
+      const sp = BB.oreSpeed(this.elapsed());
+      if (sp > this.oreSp && this.edge === Infinity) { BB.hud.feed('Ores now grow back ' + sp + 'x as fast', '#ffd23a'); BB.audio.play('grow'); }
+      this.oreSp = sp;
       if (g.stage === this.stage) return;
       this.stage = g.stage;
       const say = {
@@ -4656,7 +4809,7 @@ BB.music = {
     dispose() {
       clearInterval(this.hostTimer);
       for (const u of this.unsubs) try { u(); } catch (_) {}
-      this.view.dispose();
+      this.view.dispose(); this.gusts.dispose();
       for (const t of this.crackTex) t.dispose();
       if (this.sky.sun.shadow.map) this.sky.sun.shadow.map.dispose();
       this.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (BB._water && m === BB._water.mat) return; if (m.map && m.map !== BB._atlas.map) m.map.dispose(); m.dispose(); }); });
@@ -5032,6 +5185,7 @@ BB.music = {
       });
       $('res').innerHTML = BB.RESOURCES.map(r => `<span><i style="background:${r.css}"></i>${r.name} <b>${inv[r.id] || 0}</b></span>`).join('');
       $('teaN').textContent = inv.tea; $('tea').classList.toggle('none', !inv.tea);
+      $('gustN').textContent = inv.gust; $('gust').classList.toggle('none', !inv.gust);
       const tier = m.players[m.mySlot].armor;
       $('armor').textContent = C.ARMOR[tier].name;
       $('armor').style.color = C.ARMOR[tier].color;
@@ -5110,9 +5264,9 @@ BB.music = {
       const late = !!m.end && m.end.stage !== 'calm' && m.end.stage !== 'soon';   // the Beacons are fading
       $('shopBody').innerHTML = groups.map(g => `<h3>${g}</h3><div class="grid">` + C.SHOP.filter(i => i.group === g).map(item => {
         const cost = Object.entries(item.cost).map(([r, n]) => { const R = BB.RESOURCES.find(x => x.id === r); return `<span class="cost${(inv[r] || 0) < n ? ' short' : ''}"><i style="background:${R.css}"></i>${n} ${R.name}</span>`; }).join(' ');
-        const owned = (item.give.tool && inv[item.give.tool]) || (item.give.armor && me.armor >= item.give.armor) || (item.give.tea && inv.tea >= C.TEA.MAX) || ((item.give.shield || item.give.up || item.give.repair) && b.broken) || (item.give.up && b.up[item.give.up]) || (item.give.repair && (b.hp >= C.BEACON_HP || late));
+        const owned = (item.give.tool && inv[item.give.tool]) || (item.give.armor && me.armor >= item.give.armor) || (item.give.tea && inv.tea >= C.TEA.MAX) || (item.give.gust && inv.gust >= C.GUST.MAX) || ((item.give.shield || item.give.up || item.give.repair) && b.broken) || (item.give.up && b.up[item.give.up]) || (item.give.repair && (b.hp >= C.BEACON_HP || late));
         const afford = Object.entries(item.cost).every(([r, n]) => (inv[r] || 0) >= n);
-        return `<button class="item" data-id="${item.id}" ${owned || !afford ? 'disabled' : ''}><b>${item.name}</b><small>${item.desc}</small><span>${owned ? (item.group === 'Beacon' && b.broken ? 'Beacon broken' : item.give.tea ? 'You carry ' + inv.tea + ' (full)' : item.give.repair ? (late ? 'Too late' : 'Full health') : 'Owned') : cost}</span></button>`;
+        return `<button class="item" data-id="${item.id}" ${owned || !afford ? 'disabled' : ''}><b>${item.name}</b><small>${item.desc}</small><span>${owned ? (item.group === 'Beacon' && b.broken ? 'Beacon broken' : item.give.tea || item.give.gust ? 'You carry ' + (item.give.tea ? inv.tea : inv.gust) + ' (full)' : item.give.repair ? (late ? 'Too late' : 'Full health') : 'Owned') : cost}</span></button>`;
       }).join('') + '</div>').join('');
       $('shopRes').innerHTML = BB.RESOURCES.map(r => `<span><i style="background:${r.css}"></i>${inv[r.id] || 0}</span>`).join('');
       $('shopBody').querySelectorAll('.item').forEach(el => el.onclick = () => { m.buy(el.dataset.id); BB.audio.play('click'); });
